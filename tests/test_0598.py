@@ -17,9 +17,10 @@ def ok(k, ad):
 
 
 ss = W.ses_satirlari
-ok(ss("19. yüzyılda Osmanlı Devleti zayıfladı.") == ["19. yüzyılda Osmanlı Devleti zayıfladı."], "tek '19. yüzyılda' okunur")
-ok(ss("2. Abdülhamid tahta çıktı.") == ["2. Abdülhamid tahta çıktı."], "'2. Abdülhamid' okunur")
-ok(ss("Giriş.\n1. Dünya Savaşı başladı.") == ["Giriş.", "1. Dünya Savaşı başladı."], "'1. Dünya Savaşı' okunur")
+# 0.5.99: sıra sayısı silinmez, yazıya çevrilir (Kitap Okuma "N." kalıbını sildiği için)
+ok(ss("19. yüzyılda Osmanlı Devleti zayıfladı.") == ["On dokuzuncu yüzyılda Osmanlı Devleti zayıfladı."], "tek '19. yüzyılda' okunur")
+ok(ss("2. Abdülhamid tahta çıktı.") == ["İkinci Abdülhamid tahta çıktı."], "'2. Abdülhamid' okunur")
+ok(ss("Giriş.\n1. Dünya Savaşı başladı.") == ["Giriş.", "Birinci Dünya Savaşı başladı."], "'1. Dünya Savaşı' okunur")
 ok(ss("4. Yalnız sana ibadet ederiz.\n5. Bizi doğru yola ilet.") == ["Yalnız sana ibadet ederiz.", "Bizi doğru yola ilet."],
    "ardışık ayet numaraları okunmaz")
 ok(ss("1. Elif-Lâm-Mîm.") == ["Elif-Lâm-Mîm."], "tek ayet numarası yine okunmaz")

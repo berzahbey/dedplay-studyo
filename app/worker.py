@@ -19,6 +19,7 @@ import requests
 
 from . import clients, db, textsrc, duzelt
 from .ses import ses_metni
+from .ses_sayi import kaynak_satiri_mi, sesli_sayilar
 from .detect import detect_lang, sample_text
 
 TEXT_DIR = os.environ.get("OKUMA_TEXT_DIR", "/okuma-text")
@@ -93,12 +94,16 @@ def birlestir(satirlar):
     return out
 
 
-_MADDE_NO = re.compile(r"^\s*(\d{1,3})\s*([.)])\s*")
+_MADDE_NO = re.compile(r"^\s*(\d{1,3})\s*([.)]|[-–](?=\s*[^\W\d_]))\s*")
 # "N." ardından bu kelimelerden biri gelirse sıra sayısıdır (on dokuzuncu yüzyıl, ikinci Abdülhamid), okunur.
 _SIRA_SAYISI = re.compile(
     r"(?:yüzyıl|yuzyıl|asr|asır|yıl|Dünya|sınıf|kat\b|derece|cilt|baskı|bölüm|kısım|dönem|Ordu|Kolordu|Tümen|Alay|Meclis|Kongre|"
     r"Kurultay|Haçlı|Murad|Murat|Selim|Mahmud|Mahmut|Abdülhamid|Abdülhamit|Mehmed|Mehmet|Ahmed|Ahmet|Mustafa|Osman|Bayezid|"
     r"Bayezit|Beyazıt|Süleyman|Abdülaziz|Abdülmecid|Abdülmecit|İbrahim|Orhan|Abbas|Napolyon|Louis|Lui|Kral|Papa)", re.I)
+# 0.5.99: OCR'ın harfe çevirdiği köşeli dipnot işareti: "degildir[lO]", "(külliyyât)dan[ll]"
+_OCR_NOT = re.compile(r"\[(?=[lIO0-9|]{1,3}\])(?=[^\]]*[lIO|])[lIO0-9|]{1,3}\]")
+_ICINDEKILER_SONU = re.compile(r"[:.]\s*\d{1,3}\s*$")
+_TARAMA_NOTU = re.compile(r"Internet Archive|archive\.org|Digitized by|digitized by|Google Books|books\.google", re.I)
 # Üst simge rakam (dipnot işareti). "m²", "km³" gibi birimlerde kalır.
 _UST_RAKAM = re.compile(r"(?<!\b[ckdm]m)(?<!\bm)[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
 
@@ -119,7 +124,7 @@ def madde_numaralarini_sil(satirlar):
     out = []
     for i, x in enumerate(satirlar):
         n = nolar[i]
-        if n and (n[1] == ")" or i in listede or not _SIRA_SAYISI.match(n[2])):
+        if n and (n[1] != "." or i in listede or not _SIRA_SAYISI.match(n[2])):   # "3)" ve "3- " her zaman
             x = _MADDE_NO.sub("", x, count=1)
         out.append(x)
     return out
@@ -129,7 +134,9 @@ def ses_satirlari(tr, title="", tekrar=None):
     """Bir parçanın seslendirmeye giden satırları (parts_to_epub ile aynı; ölçüm betikleri de bunu kullanır)."""
     from .ses import icindekiler_benzeri
     ham = (tr or "").split("\n")
-    ben = [icindekiler_benzeri(x) for x in ham]                                  # 0.5.89: art arda 3+ içindekiler satırı okunmaz
+    # 0.5.89: art arda 3+ içindekiler satırı okunmaz; 0.5.99: "23- Büyünün Zararı: 27" (madde no + başlık + sayfa) de içindekiler
+    ben = [icindekiler_benzeri(x) or (bool(_ICINDEKILER_SONU.search(x)) and icindekiler_benzeri(_MADDE_NO.sub("", x, count=1)))
+           for x in ham]
     sil = set()
     i = 0
     while i < len(ham):
@@ -153,7 +160,9 @@ def ses_satirlari(tr, title="", tekrar=None):
     tekrar = tekrar or {}
     satirlar = [x for x in satirlar if not ust_bilgi_mi(x, parca, tekrar)]      # 0.5.63
     satirlar = [ses_metni(x) for x in satirlar]  # 0.5.43: yazarın kaynak gösterimleri ("(Kehf, 110)", "(M. 54)", "(Müslim)") okunmaz
-    satirlar = [_UST_RAKAM.sub("", x) for x in satirlar]                         # dipnot işareti "önemlidir.¹" okunmaz
+    satirlar = [_UST_RAKAM.sub("", _OCR_NOT.sub("", x)) for x in satirlar]        # dipnot işareti "önemlidir.¹", OCR'lı "[lO]" okunmaz
+    satirlar = [x for x in satirlar if not _TARAMA_NOTU.search(x) and not kaynak_satiri_mi(x)]   # 0.5.99: tarama notu, "Darakutnî, IV, 227."
+    satirlar = [sesli_sayilar(x) for x in satirlar]                              # 0.5.99: "III. Selim", "19. yüzyıl" yazıyla
     satirlar = [x for x in satirlar if x.strip() and not kaynak_dizisi_mi(x)]   # 0.5.63
     return birlestir(satirlar)                                                  # 0.5.63
 

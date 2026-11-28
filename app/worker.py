@@ -93,6 +93,38 @@ def birlestir(satirlar):
     return out
 
 
+_MADDE_NO = re.compile(r"^\s*(\d{1,3})\s*([.)])\s*")
+# "N." ardından bu kelimelerden biri gelirse sıra sayısıdır (on dokuzuncu yüzyıl, ikinci Abdülhamid), okunur.
+_SIRA_SAYISI = re.compile(
+    r"(?:yüzyıl|yuzyıl|asr|asır|yıl|Dünya|sınıf|kat\b|derece|cilt|baskı|bölüm|kısım|dönem|Ordu|Kolordu|Tümen|Alay|Meclis|Kongre|"
+    r"Kurultay|Haçlı|Murad|Murat|Selim|Mahmud|Mahmut|Abdülhamid|Abdülhamit|Mehmed|Mehmet|Ahmed|Ahmet|Mustafa|Osman|Bayezid|"
+    r"Bayezit|Beyazıt|Süleyman|Abdülaziz|Abdülmecid|Abdülmecit|İbrahim|Orhan|Abbas|Napolyon|Louis|Lui|Kral|Papa)", re.I)
+# Üst simge rakam (dipnot işareti). "m²", "km³" gibi birimlerde kalır.
+_UST_RAKAM = re.compile(r"(?<!\b[ckdm]m)(?<!\bm)[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+
+
+def madde_numaralarini_sil(satirlar):
+    """Satır başındaki madde/ayet numarası okunmaz ("1. Elif-Lâm-Mîm.", "3) …"). Ancak "N." ardından yüzyıl/yıl/Dünya ya da
+    padişah adı gibi bir kelime geliyorsa sıra sayısıdır ve okunur: "19. yüzyılda…", "2. Abdülhamid…", "1. Dünya Savaşı…"
+    (önceden numara silinip anlam bozuluyordu). Ardışık numaralı listede (n-1 / n+1) numara yine silinir."""
+    nolar = []
+    for x in satirlar:
+        m = _MADDE_NO.match(x)
+        nolar.append((int(m.group(1)), m.group(2), x[m.end():]) if m else None)
+    numarali = [(i, n[0]) for i, n in enumerate(nolar) if n]
+    listede = set()
+    for (i, a), (k, b) in zip(numarali, numarali[1:]):
+        if b == a + 1:
+            listede.update((i, k))
+    out = []
+    for i, x in enumerate(satirlar):
+        n = nolar[i]
+        if n and (n[1] == ")" or i in listede or not _SIRA_SAYISI.match(n[2])):
+            x = _MADDE_NO.sub("", x, count=1)
+        out.append(x)
+    return out
+
+
 def ses_satirlari(tr, title="", tekrar=None):
     """Bir parçanın seslendirmeye giden satırları (parts_to_epub ile aynı; ölçüm betikleri de bunu kullanır)."""
     from .ses import icindekiler_benzeri
@@ -115,11 +147,13 @@ def ses_satirlari(tr, title="", tekrar=None):
                     sil.add(m2)
                 else:
                     break
-    satirlar = [re.sub(r"^\s*\d{1,3}\s*[.)]\s*", "", x) for n, x in enumerate(ham) if n not in sil]  # ayet/madde no okunmaz
+    kalan = [x for n, x in enumerate(ham) if n not in sil]
+    satirlar = madde_numaralarini_sil(kalan)                                    # ayet/madde no okunmaz (sıra sayısı okunur)
     parca = _baslik_parcalari(title)
     tekrar = tekrar or {}
     satirlar = [x for x in satirlar if not ust_bilgi_mi(x, parca, tekrar)]      # 0.5.63
     satirlar = [ses_metni(x) for x in satirlar]  # 0.5.43: yazarın kaynak gösterimleri ("(Kehf, 110)", "(M. 54)", "(Müslim)") okunmaz
+    satirlar = [_UST_RAKAM.sub("", x) for x in satirlar]                         # dipnot işareti "önemlidir.¹" okunmaz
     satirlar = [x for x in satirlar if x.strip() and not kaynak_dizisi_mi(x)]   # 0.5.63
     return birlestir(satirlar)                                                  # 0.5.63
 
@@ -134,12 +168,18 @@ def kisa_satir_sayilari(parts):
     return say
 
 
+def _kimlik(title):
+    """Kalıcı EPUB kimliği: hash() her yeniden başlatmada değişiyordu (PYTHONHASHSEED); aynı kitap hep aynı kimliği alır."""
+    import hashlib
+    return hashlib.sha1((title or "").encode("utf-8")).hexdigest()[:16]
+
+
 def parts_to_epub(parts, title, out_path):
     """Temiz metin parçalarından EPUB: her parça ayrı bölüm (Kitap Okuma her bölümü bir ses parçası yapar)."""
     import html as _html
     from ebooklib import epub
     book = epub.EpubBook()
-    book.set_identifier(f"dedplay-{abs(hash(title))}")
+    book.set_identifier("dedplay-" + _kimlik(title))
     book.set_title(title)
     book.set_language("tr")
     bolumler = []
@@ -169,7 +209,7 @@ def txt_to_epub(txt_path, title, out_path):
     text = open(txt_path, encoding="utf-8").read()
     paras = [p.strip() for p in re.split(r"\n\s*\n|\n", text) if p.strip()]
     book = epub.EpubBook()
-    book.set_identifier(f"dedplay-metin-{abs(hash(title))}")
+    book.set_identifier("dedplay-metin-" + _kimlik(title))
     book.set_title(title)
     book.set_language("tr")
     ch = epub.EpubHtml(title=title, file_name="metin.xhtml", lang="tr")
@@ -210,7 +250,10 @@ class Worker(threading.Thread):
                 try:
                     self.step(job)
                     if job["note"]:
-                        db.update(job["id"], note=None)
+                        # eski notu temizle; ama bu turda yazılan yeni not (ör. "Dosyalar kaydedilemedi") silinmesin
+                        simdi = db.get(job["id"])
+                        if simdi and simdi["note"] == job["note"]:
+                            db.update(job["id"], note=None)
                 except requests.RequestException as e:
                     # Geçici bağlantı sorunu: işi durdurma, bir sonraki turda tekrar dene
                     db.update(job["id"], note=f"Bağlantı sorunu, tekrar denenecek: {str(e)[:150]}")

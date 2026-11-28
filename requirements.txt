@@ -7,7 +7,7 @@ ebooklib==0.18
 beautifulsoup4==4.12.3
 python-docx==1.1.2
 weasyprint==63.1
-pillow==11.0.0
+pillow==10.4.0  # surya-ocr 0.14.7 pillow<11 ister (Dockerfile); gerçekte kurulan sürüm
 mutagen==1.47.0
 pytesseract==0.3.13
 zeyrek==0.1.3

@@ -30,8 +30,9 @@ oku = open(os.path.join(kod, "oku.html"), encoding="utf-8").read()
 ana = open(os.path.join(kod, "index.html"), encoding="utf-8").read()
 ok('b.metin.tr != null ? ["tr"]' in oku, "okuma ekranında yalnız Türkçe düzeltilir")
 ok("kutu.replaceWith(yeni); ed.remove();" in oku, "Kaydet'ten sonra düzenleme kutusu kapanır")
-ok("Seslendirmeye gönder" not in ana and "sesYazisi" in ana and "/api/jobs" in ana,
-   "elle gönderme düğmesi yok; seslendirme durumu ana ekranda")
+# 0.5.98: "Seslendirmeye gönder" düğmesi yalnız otomatik seslendirme kapalıyken (bekletilen kitapta) çıkar
+ok("sesYazisi" in ana and "/api/jobs" in ana and "!j && bekliyor ?" in ana,
+   "seslendirme durumu ana ekranda; elle gönderme yalnız bekletilen kitapta")
 
 db.init()
 p = [{"name": "Parca_001", "tr": "Başlık\nMetin.", "osm": "باشلق\nمتن"}]

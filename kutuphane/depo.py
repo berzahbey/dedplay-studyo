@@ -254,15 +254,38 @@ def _dosya_ekle(kid, yol):
         pass
 
 
+OSM_BAGLANTI_DENEME = int(os.environ.get("OSM_BAGLANTI_DENEME", "20"))   # 0.5.101: çevirici yeniden başlarken bekleme
+OSM_BAGLANTI_BEKLE = float(os.environ.get("OSM_BAGLANTI_BEKLE", "30"))
+
+
+def _baglanti_hatasi(e):
+    """Çevirici kapalı/yeniden başlıyor: bağlantı koptu, reddedildi ya da zaman aşımı (çeviri hatası değil)."""
+    import requests
+    return isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout, ConnectionError))
+
+
 def _osmanlica(kid, zorla=False):
     kit = K.yukle(kitap_yolu(kid))
     durum_asama(kid, "Osmanlıcaya çevriliyor")
-    try:
-        osmanlica.kitabi_cevir(kit, lambda m: durum_asama(kid, m), zorla=zorla)
-        K.kaydet(kit, kitap_yolu(kid))
-        durum_yaz(kid, uyari=None)
-    except Exception as e:  # çevirici kapalıysa Türkçe EPUB yine üretilir
-        durum_yaz(kid, uyari=f"Osmanlıca çevrilemedi ({type(e).__name__}: {str(e)[:120]}); sadece Türkçe üretildi")
+    deneme = 0
+    while True:
+        try:
+            osmanlica.kitabi_cevir(kit, lambda m: durum_asama(kid, m), zorla=zorla)
+            K.kaydet(kit, kitap_yolu(kid))
+            durum_yaz(kid, uyari=None)
+            return
+        except Exception as e:
+            # 0.5.101: çevirici yeniden başlarken (yama kurulumu) kitap "sadece Türkçe" bırakılıyordu (29 Kasım: 34 kitap,
+            # "Remote end closed connection"). Bağlantı hatasında çevirici gelene kadar beklenir (varsayılan 20 x 30 sn), kitap baştan çevrilir.
+            deneme += 1
+            if _baglanti_hatasi(e) and deneme <= OSM_BAGLANTI_DENEME:
+                durum_asama(kid, f"Osmanlıca çevirici bekleniyor ({deneme}/{OSM_BAGLANTI_DENEME})")
+                time.sleep(OSM_BAGLANTI_BEKLE)
+                kit = K.yukle(kitap_yolu(kid))
+                continue
+            # çevirici kapalıysa Türkçe EPUB yine üretilir
+            durum_yaz(kid, uyari=f"Osmanlıca çevrilemedi ({type(e).__name__}: {str(e)[:120]}); sadece Türkçe üretildi")
+            return
 
 
 def _studyoya_zincirle(kid, guncelle=False, yalniz_var_olan=False, elle=False):

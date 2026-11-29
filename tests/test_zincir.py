@@ -117,6 +117,7 @@ ok(yeni != jid and db.get(yeni) is not None, "Stüdyo'da silinen iş için kitap
 
 # 4) Osmanlıca çevrilemediyse gönderilmez (Stüdyo ikinci kez çevirmesin)
 kitap_kur("hata.kitap")
+depo.OSM_BAGLANTI_BEKLE = 0  # 0.5.101: test beklemesin
 osmanlica.kitabi_cevir = lambda *a, **k: (_ for _ in ()).throw(ConnectionError("kapalı"))
 n = is_sayisi()
 _osm_isle("hata.kitap", None)

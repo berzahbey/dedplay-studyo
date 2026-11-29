@@ -177,7 +177,13 @@ def studyo_isleri():
     yol = os.path.join(os.environ.get("STUDYO_DATA_DIR", "/studyo-data"), "studyo.db")
     if not os.path.exists(yol):
         return {}
-    c = sqlite3.connect(f"file:{yol}?mode=ro", uri=True)
+    # 0.5.100: Stüdyo çalışırken veritabanı WAL kipinde; salt okunur bağlı klasörde -shm açılamıyordu ("unable to open database
+    # file"). Önce olağan salt okunur açılır, olmazsa değişmez (immutable) kipte okunur (dosyaya hiçbir şey yazılmaz).
+    try:
+        c = sqlite3.connect(f"file:{yol}?mode=ro", uri=True)
+        c.execute("SELECT 1 FROM jobs LIMIT 1")
+    except sqlite3.OperationalError:
+        c = sqlite3.connect(f"file:{yol}?mode=ro&immutable=1", uri=True)
     c.row_factory = sqlite3.Row
     out = {}
     for j in c.execute("SELECT id,title,book_name,status,stage,error,note,ok_state,ok_done,ok_total,osm_state,saved FROM jobs"):

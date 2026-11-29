@@ -130,6 +130,20 @@ def madde_numaralarini_sil(satirlar):
     return out
 
 
+# 0.5.100: cümle içindeki ayet/madde numarası "…haber veririm. 16- (Lokman…)", "…ey Musa? 58-Öyle ise": satır başı kuralı
+# (madde_numaralarini_sil) yalnız satırın başındakini siliyordu; mealde ayetler aynı satırda art arda gelince numara okunuyordu
+# (Te'vilât 4875, Kurtubî 239). Numaradan önce cümle sonu (kelime + . ! ? : ;, ya da tırnak/parantez kapanışı) olmalı, ardından
+# en az iki harfli kelime: "(y. 480-y. 560)" (kısaltmadan sonra), "s. 63-64", "1939-1945" dokunulmaz.
+_IC_NO = re.compile(r"\s(\d{1,3})\s*[-–]\s*(?=[„“\"'‘(«]?[^\W\d_]{2})")
+_IC_NO_ONCE = re.compile(r"(?:[^\W\d_]{2,}[.!?…:;]|[!?…:;])[\"”’'»)\]]*$|[\"”’»)]$")
+
+
+def ic_numaralari_sil(x):
+    if "-" not in x and "–" not in x:
+        return x
+    return _IC_NO.sub(lambda m: " " if _IC_NO_ONCE.search(x[max(0, m.start() - 30):m.start()]) else m.group(0), x)
+
+
 def ses_satirlari(tr, title="", tekrar=None):
     """Bir parçanın seslendirmeye giden satırları (parts_to_epub ile aynı; ölçüm betikleri de bunu kullanır)."""
     from .ses import icindekiler_benzeri
@@ -156,6 +170,7 @@ def ses_satirlari(tr, title="", tekrar=None):
                     break
     kalan = [x for n, x in enumerate(ham) if n not in sil]
     satirlar = madde_numaralarini_sil(kalan)                                    # ayet/madde no okunmaz (sıra sayısı okunur)
+    satirlar = [ic_numaralari_sil(x) for x in satirlar]                         # 0.5.100: cümle içindeki "16- (Lokman…)"
     parca = _baslik_parcalari(title)
     tekrar = tekrar or {}
     satirlar = [x for x in satirlar if not ust_bilgi_mi(x, parca, tekrar)]      # 0.5.63

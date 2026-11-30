@@ -17,7 +17,7 @@ import traceback
 
 import requests
 
-from . import clients, db, textsrc, duzelt
+from . import clients, db, textsrc, duzelt, ses_suzgec
 from .ses import ses_metni
 from .ses_sayi import kaynak_satiri_mi, sesli_sayilar
 from .detect import detect_lang, sample_text
@@ -179,6 +179,7 @@ def ses_satirlari(tr, title="", tekrar=None):
     satirlar = [x for x in satirlar if not _TARAMA_NOTU.search(x) and not kaynak_satiri_mi(x)]   # 0.5.99: tarama notu, "Darakutnî, IV, 227."
     satirlar = [sesli_sayilar(x) for x in satirlar]                              # 0.5.99: "III. Selim", "19. yüzyıl" yazıyla
     satirlar = [x for x in satirlar if x.strip() and not kaynak_dizisi_mi(x)]   # 0.5.63
+    satirlar = ses_suzgec.suz(satirlar)                                         # 0.5.102: okunabilirlik (çöp, dipnot, başlık no …)
     return birlestir(satirlar)                                                  # 0.5.63
 
 

@@ -21,6 +21,8 @@ import collections, glob, json, os, re, sqlite3, sys, tarfile, time, traceback
 KOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, KOK)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import arapca_kalip_olcu as AK  # noqa: E402
+from app import ses_suzgec as SZ  # noqa: E402
 
 ARAP = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
 LATIN = re.compile(r"[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû]{2,}")
@@ -130,6 +132,8 @@ def asama2(parcalar, tutarlilik):
                 continue
             for m in LATIN.finditer(s):
                 o.ekle("latin_kalan", s, m.start(), m.end())
+            for kalip, n in AK.yanlis(t2, s):   # 0.5.102: Arapça kalıp (lâ ilâhe illallah لا اله الّا اللّه …)
+                o.ekle("arapca_kalip_" + kalip, t2 + "  ⇒  " + s, n=n)
             tk, sk = _kelimeler(t2), _kelimeler(s)
             if len(tk) == len(sk) and len(tk) >= 3:
                 for a, b in zip(tk, sk):
@@ -156,6 +160,9 @@ def asama3(parcalar, ad):
                     o.ekle(tur, s, m.start(), m.end())
                     if tur in ("arap_harfi", "ozel_isaret"):
                         break
+            neden = SZ.okunmaz_neden(s)          # 0.5.102: okunabilirlik süzgecinin yakalayacağı satır sesde kalmış
+            if neden:
+                o.ekle("okunmaz_" + neden, s)
             k = s.split()
             if i > 0 and 1 <= len(k) <= 8 and not re.search(r"[.!?:;…\"”»’)]$", s.strip()):
                 o.ekle("kisa_noktasiz_satir", s)

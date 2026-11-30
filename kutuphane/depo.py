@@ -266,6 +266,14 @@ def _baglanti_hatasi(e):
 
 def _osmanlica(kid, zorla=False):
     kit = K.yukle(kitap_yolu(kid))
+    try:   # 0.5.102: 1. aşamanın son temizliği (heceleme tiresi, aralıklı başlık, çöp paragraf) Osmanlıcadan önce
+        from . import temizlik
+        say = temizlik.uygula(kit)
+        if any(say.values()):
+            K.kaydet(kit, kitap_yolu(kid))
+            durum_yaz(kid, temizlik=say)
+    except Exception as e:
+        print(f"[temizlik] {kid}: {type(e).__name__}: {e}", flush=True)
     durum_asama(kid, "Osmanlıcaya çevriliyor")
     deneme = 0
     while True:

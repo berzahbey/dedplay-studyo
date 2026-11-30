@@ -14,7 +14,7 @@ from app.ses_suzgec import _gercek_mi, harf_aralikli_birlestir, okunmaz_neden
 
 from . import kitap as K
 
-SURUM = "0.5.102"
+SURUM = "0.5.103"
 # Yazılı çıktıdan da çıkan türler (seslendirmede ayrıca: başlık no, dipnot satırı, kaynak no, Yunanca …; onlar yazılı metinde kalır)
 YAZILI_COP = {"cop", "noktalama", "kunye", "icindekiler"}
 
@@ -37,7 +37,7 @@ def _sil(b, neden):
 
 def uygula(kit):
     """Kitabın Türkçe bloklarını temizler; {tür: sayı} döndürür. Aynı kitapta ikinci kez çalışınca değişiklik yapmaz."""
-    say = {"tire": 0, "aralikli_baslik": 0, "silinen": 0}
+    say = {"tire": 0, "aralikli_baslik": 0, "silinen": 0, "harf": 0}
     if kit.get("kunye", {}).get("asil_dil") != "tr":
         return say
     from .cikti import ses_disi_bloklar
@@ -45,14 +45,23 @@ def uygula(kit):
         disi = ses_disi_bloklar(K.gorunur(kit), "tr")
     except Exception:
         disi = {}
+    try:   # 0.5.103: kitabın bütününde kayıp Türkçe harf, satır başı l/İ
+        from .harf_onarim import Onarici
+        onarici = Onarici(kit)
+    except Exception as e:
+        print(f"[temizlik] harf onarımı atlandı: {type(e).__name__}: {e}", flush=True)
+        onarici = None
     for b in kit["bloklar"]:
         t = b["metin"].get("tr")
         if not t or b.get("silindi") or (b.get("elle") or {}).get("tr") or b["id"] in disi:
             continue
-        if b.get("oto_temizlik"):
-            continue   # daha önce temizlenmiş blok: kullanıcı değişikliği geri aldıysa bir daha dokunulmaz
-        y = harf_aralikli_birlestir(t)
-        if y != t:
+        if b.get("oto_temizlik") and not any(g.get("otomatik") for g in b.get("gecmis", [])):
+            continue   # otomatik değişikliği kullanıcı "Geri al"la kaldırmış: bu bloğa bir daha dokunulmaz
+        h = onarici.metin(t) if onarici else t
+        if h != t:
+            say["harf"] += 1
+        y = harf_aralikli_birlestir(h)
+        if y != h:
             say["aralikli_baslik"] += 1
         z = DZ.satir_ici_tireleri_birlestir(y, yalniz_bosluklu=True, kati=True)
         if z != y:

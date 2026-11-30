@@ -1,7 +1,7 @@
 """0.5.102 (30 Kasım çıktı denetimi, 90 kitap): (1) seslendirmede okunabilirlik süzgeci — satırın çoğu gerçek kelime değilse
 okunmaz (OCR çöpü, Dîvân gazel başlığı "— T — XXXVII", "111] Enbiyâ, 21/25." dipnotu, dizin/kaynak numaraları, "Tel: …",
 tek nokta, Yunanca); aralıklı başlık "Ö N SÖ Z" birleşir. (2) 1. aşama temizliği Osmanlıcadan önce: heceleme tiresi
-("sevgi- lerde"), aralıklı başlık, yazılı çıktıdan da çöp paragraf (geri alınabilir; elle düzeltilen, ana metin dışı bölüme dokunulmaz).
+("kitap- ların"), aralıklı başlık, yazılı çıktıdan da çöp paragraf (geri alınabilir; elle düzeltilen, ana metin dışı bölüme dokunulmaz).
   docker run --rm -v "$PWD":/k -w /k -e PYTHONPATH=/k:/app -e TR_KELIME=/app/app/data/tr_kelime.txt berzahbey/dedplay-studyo:latest python tests/test_0602.py"""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -44,21 +44,21 @@ ok(ses_satirlari("Giriş metni burada.\n— T — XXXVII\n***Xfr{fi \\sı* rtLfl
 kit = K.yeni({"baslik": {"tr": "Deneme"}, "yazar": {"tr": "Yazar"}, "asil_dil": "tr", "kaynak": {"tur": "dosya"}})
 K.blok_ekle(kit, "baslik", {"tr": "Ö N SÖ Z"}, seviye=1)
 for i in range(6):
-    K.blok_ekle(kit, "p", {"tr": f"Bu, kitabın {i}. paragrafıdır ve ana konuyu anlatır; sevgi- lerde dinleyici bunu dinlemelidir."})
+    K.blok_ekle(kit, "p", {"tr": f"Bu, kitabın {i}. paragrafıdır ve ana konuyu anlatır; kitap- ların dinleyicisi bunu dinlemelidir."})
 K.blok_ekle(kit, "p", {"tr": "***Xfr{fi \\sı* rtLflfl j* A 0*3"})
 K.blok_ekle(kit, "p", {"tr": "Elle düzeltilmiş sevgi- lerde kalır."})
 K.duzelt(kit, kit["bloklar"][-1]["id"], "tr", "Elle düzeltilmiş sevgi- lerde kalır!")
 say = temizlik.uygula(kit)
 b = kit["bloklar"]
 ok(b[0]["metin"]["tr"] == "ÖNSÖZ", "başlık birleşti")
-ok("sevgilerde" in b[1]["metin"]["tr"] and b[1]["gecmis"][-1]["otomatik"] == "0.5.102", "heceleme tiresi birleşti, geçmişe yazıldı")
+ok("kitapların" in b[1]["metin"]["tr"] and b[1]["gecmis"][-1]["otomatik"] == temizlik.SURUM, "heceleme tiresi birleşti, geçmişe yazıldı")
 ok(b[7].get("silindi") is True, "çöp paragraf silindi işaretlendi")
 ok("sevgi- lerde" in b[8]["metin"]["tr"], "elle düzeltilmiş bloğa dokunulmadı")
-ok(say == {"tire": 6, "aralikli_baslik": 1, "silinen": 1}, f"sayılar {say}")
+ok(say == {"tire": 6, "aralikli_baslik": 1, "silinen": 1, "harf": 0}, f"sayılar {say}")
 K.geri_al(kit, b[7]["id"])
-ok(not b[7].get("silindi") and temizlik.uygula(kit) == {"tire": 0, "aralikli_baslik": 0, "silinen": 0},
+ok(not b[7].get("silindi") and temizlik.uygula(kit) == {"tire": 0, "aralikli_baslik": 0, "silinen": 0, "harf": 0},
    "geri alınan silme bir daha yapılmaz; ikinci çalıştırma değişiklik yapmaz")
 K.geri_al(kit, b[1]["id"])
-ok("sevgi- lerde" in b[1]["metin"]["tr"], "Geri al metni eski hâline döndürür")
+ok("kitap- ların" in b[1]["metin"]["tr"], "Geri al metni eski hâline döndürür")
 print(f"{sum(B)}/{len(B)}")
 sys.exit(0 if all(B) else 1)

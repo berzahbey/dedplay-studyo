@@ -132,6 +132,54 @@ _NOKTA = {("i", "ı"), ("I", "İ"), ("s", "ş"), ("S", "Ş"), ("c", "ç"), ("C",
           ("u", "ü"), ("U", "Ü")}
 
 
+# 0.5.103 (30 Kasım, 90 kitabın 4.879 reddedilen kelime önerisi incelendi): "çok farklı (N harf)" ve "önerilen kelime ne sözlükte ne
+# kitapta var" redlerinin çoğu doğru OCR düzeltmesiydi (Avrupas'mda -> Avrupa'sında, Theopbilus -> Theophilus, tavnn -> tavrın,
+# Ailah'm -> Allah'ın, çıkıyormuşçasma -> çıkıyormuşçasına). OCR'ın tipik karışmaları (ın/in/un -> m, rn <-> m, li <-> h, b <-> h,
+# ri <-> n, c <-> e, l <-> i …) üçte bir harf sayılır; toplam en çok 0,7 (iki karışma) ise öneri kabul edilir. Örneklemde yanlış
+# kabul yok denecek kadar az; düz harf değişikliği (1,0) kabul edilmez (yarısı yanlıştı: ihticâcta -> ihticâfta).
+# Bölünmüş kelimenin parçası ("gö- i rünür" -> "görünür", "Na--maza" -> "namaza") kabul edilmez: yerine konunca öteki parça kalır.
+_OCR_CIFT = (("m", "in"), ("m", "un"), ("m", "rn"), ("rn", "m"), ("m", "ni"), ("m", "nu"), ("h", "li"), ("li", "h"), ("b", "h"),
+             ("h", "b"), ("ii", "u"), ("u", "ii"), ("n", "ri"), ("ri", "n"), ("c", "e"), ("e", "c"), ("l", "i"), ("i", "l"),
+             ("1", "l"), ("l", "1"), ("cl", "d"), ("d", "cl"), ("f", "t"), ("t", "f"), ("n", "u"), ("u", "n"), ("o", "e"), ("e", "o"),
+             ("fi", "h"), ("in", "m"), ("ni", "m"), ("rn", "in"), ("s", "a"), ("a", "s"), ("i", "t"), ("t", "i"), ("j", "i"),
+             ("i", "j"), ("y", "v"), ("v", "y"), ("q", "g"), ("g", "q"), ("0", "o"), ("o", "0"))
+OCR_YAKIN = 0.7
+
+
+def ocr_uzaklik(a, b):
+    """OCR karışmaları üçte bir harf sayılan uzaklık (harf işaretleri ve kesme atılmış biçimler üzerinde)."""
+    import functools
+    a, b = re.sub(r"['’\s]", "", _imsiz(a)), re.sub(r"['’\s]", "", _imsiz(b))
+    if abs(len(a) - len(b)) > 4 or len(a) > 40 or len(b) > 40:
+        return 9.0
+
+    @functools.lru_cache(maxsize=None)
+    def u(i, j):
+        if i == len(a):
+            return len(b) - j
+        if j == len(b):
+            return len(a) - i
+        en = min(u(i + 1, j) + 1, u(i, j + 1) + 1, u(i + 1, j + 1) + (a[i] != b[j]))
+        for x, y in _OCR_CIFT:
+            if a.startswith(x, i) and b.startswith(y, j):
+                en = min(en, u(i + len(x), j + len(y)) + 0.34)
+        if i + 1 < len(a) and j + 1 < len(b) and a[i] == b[j + 1] and a[i + 1] == b[j]:
+            en = min(en, u(i + 2, j + 2) + 1)
+        return en
+    return u(0, 0)
+
+
+def kelime_parcasi(w, d, once, sonra):
+    """Öneri, bölünmüş bir kelimenin parçasını tamamlıyor mu ("rünür" -> "görünür" iken önünde "gö- i" duruyor)."""
+    a, b = re.sub(r"['’\s]", "", _imsiz(w)), re.sub(r"['’\s]", "", _imsiz(d))
+    if len(b) >= len(a) + 2 and a in b:
+        return True
+    if re.search(r"[-–]\s*[^\w\s]{0,3}\s*$", once) or re.match(r"\s*[-–]", sonra):
+        return True
+    return len(b) > len(a) and bool(re.search(r"(?:^|\s)[^\W\d_]{1,3}$", once.rstrip())
+                                   or re.match(r"\s*[^\W\d_]{1,3}(?:\s|$)", sonra))
+
+
 def _nokta_geri(w, d):
     return len(w) == len(d) and w != d and all(a == b or (a, b) in _NOKTA for a, b in zip(w, d))
 
@@ -520,6 +568,11 @@ class Denetci:
                 neden = "önerilen kelime ne sözlükte ne kitapta var"
             elif len(d.split()) > 2:
                 neden = "ikiden fazla kelime"
+            if neden and (neden.startswith(("çok farklı", "önerilen kelime")) or (neden.startswith("eski yazım") and _nokta_geri(w, d))) \
+                    and len(d.split()) <= 2 and bool(OLUMSUZ.search(_imsiz(w))) == bool(OLUMSUZ.search(_imsiz(d))) \
+                    and (not neden.startswith("çok farklı") or taninir(d)) \
+                    and not kelime_parcasi(w, d, ornek[w][0], ornek[w][1]) and ocr_uzaklik(w, d) <= OCR_YAKIN:
+                neden = None     # 0.5.103: OCR karışmasıyla açıklanan öneri (Avrupas'mda -> Avrupa'sında)
             kabul = neden is None
             if kabul:
                 if w[:1].isupper() and not d[:1].isupper():

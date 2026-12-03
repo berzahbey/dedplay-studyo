@@ -174,6 +174,7 @@ def ses_satirlari(tr, title="", tekrar=None):
     parca = _baslik_parcalari(title)
     tekrar = tekrar or {}
     satirlar = [x for x in satirlar if not ust_bilgi_mi(x, parca, tekrar)]      # 0.5.63
+    satirlar = ses_suzgec.ust_bilgi_onek_sil(satirlar, tekrar, title)          # 0.5.105: "KUR'AN — VARLIK - 335 metin…"
     satirlar = [ses_metni(x) for x in satirlar]  # 0.5.43: yazarın kaynak gösterimleri ("(Kehf, 110)", "(M. 54)", "(Müslim)") okunmaz
     satirlar = [_UST_RAKAM.sub("", _OCR_NOT.sub("", x)) for x in satirlar]        # dipnot işareti "önemlidir.¹", OCR'lı "[lO]" okunmaz
     satirlar = [x for x in satirlar if not _TARAMA_NOTU.search(x) and not kaynak_satiri_mi(x)]   # 0.5.99: tarama notu, "Darakutnî, IV, 227."
@@ -186,10 +187,14 @@ def ses_satirlari(tr, title="", tekrar=None):
 def kisa_satir_sayilari(parts):
     import collections
     say = collections.Counter()
+    hepsi = []
     for p in parts:
-        for x in (p["tr"] or "").split("\n"):   # 0.5.64: p sqlite3.Row da olabilir (step_okuma: .get yok)
+        satirlar = (p["tr"] or "").split("\n")   # 0.5.64: p sqlite3.Row da olabilir (step_okuma: .get yok)
+        hepsi.extend(satirlar)
+        for x in satirlar:
             if 0 < len(x.strip()) <= 120:
                 say[_duz(x)] += 1
+    say[ses_suzgec._ONEK_ANAHTAR] = ses_suzgec.onek_say(hepsi)   # 0.5.105: satır başı üst bilgisi (kitap bütününde)
     return say
 
 

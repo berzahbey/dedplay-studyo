@@ -183,4 +183,50 @@ kapak._GOOGLE["kapali"] = False
 veri, nereden = kapak.internetten("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı")
 assert nereden.startswith("Google Books (küçük)") and Image.open(io.BytesIO(veri)).size == (128, 198), nereden
 assert kapak.resim_uygun(bant()) is None and kapak.resim_uygun(resim(128, 198)) is None   # varsayılan: 200 px
+# 11) 0.5.112: Google'da kayıt var ama resim yok → Apple Books (Türkiye mağazası), büyük boy istenir
+istek = []
+def sahte_apple(url, params=None, **kw):
+    istek.append((url, params))
+    if "googleapis" in url:
+        return Y(js={"items": [{"id": "Q", "volumeInfo": {"title": "Varlik ve Hiclik", "authors": ["Jean-Paul Sartre"]}}]})
+    if "itunes.apple.com/search" in url:
+        if params["media"] == "ebook":
+            return Y(js={"results": [
+                {"trackName": "Bulantı", "artistName": "Jean-Paul Sartre", "artworkUrl100": "https://is1.mzstatic.com/a/yanlis/100x100bb.jpg"},
+                {"trackName": "Varlık ve Hiçlik", "artistName": "Jean-Paul Sartre", "artworkUrl100": "https://is1.mzstatic.com/a/dogru/100x100bb.jpg"}]})
+        return Y(js={"results": []})
+    if url.endswith("/dogru/1200x1200bb.jpg"):
+        return Y(icerik=resim(800, 1200))
+    if "/yanlis/" in url:
+        raise AssertionError("yanlış kitap")
+    return Y(404)
+kapak.requests.get = sahte_apple
+kapak._GOOGLE["kapali"] = False
+veri, nereden = kapak.internetten("Varlık ve Hiçlik - Jean-Paul Sartre")
+assert nereden == "Apple Books: Varlık ve Hiçlik", nereden
+assert any(p and p.get("country") == "tr" for u, p in istek if "itunes" in u)
+
+# 12) küçük Google kapağı varken Apple'daki büyük kapak tercih edilir; toplu eklemede küçükler yükseltilir
+def sahte_ikisi(url, params=None, **kw):
+    if "googleapis" in url:
+        return Y(js={"items": [{"id": "K", "volumeInfo": {"title": "Eski Kitap",
+                     "imageLinks": {"thumbnail": "http://books.google.com/books/content?id=K&zoom=1"}}}]})
+    if "frontcover/K" in url or "fife=w1000" in url:
+        return Y(icerik=bant())
+    if "id=K" in url:
+        return Y(icerik=resim(128, 190))
+    if "itunes.apple.com/search" in url:
+        return Y(js={"results": [{"trackName": "Eski Kitap", "artistName": "X", "artworkUrl100": "https://m/e/100x100bb.jpg"}]} if apple_var["v"] else {"results": []})
+    if url.endswith("/e/1200x1200bb.jpg"):
+        return Y(icerik=resim(900, 1300))
+    return Y(404)
+apple_var = {"v": False}
+kapak.requests.get = sahte_ikisi
+assert kapak.internetten("Eski Kitap")[1].startswith("Google Books (küçük)")
+kapak._kaydet({"id": "ad-Eski_Kitap"}, kapak.jpeg(resim(128, 190)), "Google Books (küçük): Eski Kitap")
+assert kapak.hepsi(dedplay=d) == 0                 # daha iyisi yok: küçük kalır
+apple_var["v"] = True
+assert kapak.hepsi(dedplay=d) == 1
+gom = bytes(MP4(os.path.join(d, "M4B", "Eski Kitap - 1.m4b")).tags["covr"][0])
+assert Image.open(io.BytesIO(gom)).size == (900, 1300), Image.open(io.BytesIO(gom)).size
 print("TAMAM test_0606")

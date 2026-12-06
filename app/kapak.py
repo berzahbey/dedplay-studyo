@@ -193,13 +193,13 @@ def google_books(ad, bekle=time.sleep):
         tam = v.get("title", "") + (": " + v["subtitle"] if v.get("subtitle") else "")
         il = v.get("imageLinks") or {}
         url = il.get("extraLarge") or il.get("large") or il.get("medium") or il.get("thumbnail") or il.get("smallThumbnail")
-        if not url:
-            continue
-        resimli += 1
         if not (sonuc_tutar(ad, v.get("title", ""), v.get("authors") or (), v.get("subtitle") or "")
                 or sonuc_tutar(ad, tam, v.get("authors") or ())):
             continue
         tutan += 1
+        if not url:
+            continue
+        resimli += 1
         url = url.replace("http://", "https://").replace("&edge=curl", "")
         # Büyük boy: yayıncı kapağı ya da zoom=0. Kapağı olmayan kitapta Google 1000×160 'resim yok' bandı verir (elenir).
         buyuk = [re.sub(r"zoom=\d", "zoom=0", url) + "&fife=w1000"]
@@ -215,7 +215,7 @@ def google_books(ad, bekle=time.sleep):
     if kucukler:
         _, veri, tam = max(kucukler, key=lambda x: x[0])
         return jpeg(veri), f"Google Books (küçük): {tam}"
-    SON_DURUM.append(f"Google {len(items)} sonuç/{resimli} resimli/{tutan} tutan, kapak yok")
+    SON_DURUM.append(f"Google {len(items)} sonuç/{tutan} tutan/{resimli} resimli, kapak yok")
     return None
 
 
@@ -241,16 +241,54 @@ def open_library(ad):
     return None
 
 
+def apple_books(ad):
+    """Apple Books (iTunes arama API'si, anahtarsız): Türkiye mağazasındaki e-kitaplar ve sesli kitaplar. Türkçe kitaplarda
+    Google'da resmi olmayan çok kitabın kapağı burada var; resim 1200 px'e kadar büyütülebiliyor."""
+    toplam = 0
+    for medya in ("ebook", "audiobook"):
+        try:
+            r = requests.get("https://itunes.apple.com/search", headers=_UA, timeout=T,
+                             params={"term": _sorgu(ad), "media": medya, "country": "tr", "limit": 25})
+            if r.status_code != 200:
+                SON_DURUM.append(f"Apple {r.status_code}")
+                return None
+            sonuclar = r.json().get("results") or []
+        except Exception as e:
+            SON_DURUM.append(f"Apple bağlantı yok ({type(e).__name__})")
+            return None
+        toplam += len(sonuclar)
+        for x in sonuclar:
+            baslik = x.get("trackName") or x.get("collectionName") or ""
+            url = x.get("artworkUrl100") or x.get("artworkUrl60")
+            if not url or not sonuc_tutar(ad, baslik, [x.get("artistName") or ""]):
+                continue
+            for u in (re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", r"/1200x1200bb.jpg", url), url):
+                ok = resim_uygun(_indir(u), en_az=100)
+                if ok:
+                    return ok, f"Apple Books: {baslik}"
+    SON_DURUM.append(f"Apple {toplam} sonuç, tutan yok")
+    return None
+
+
+def kucuk_mu(nereden):
+    return "(küçük)" in (nereden or "")
+
+
 def internetten(baslik):
+    """Sıra: Google büyük kapak → Apple Books → Google küçük kapak (128 px) → Open Library."""
     del SON_DURUM[:]
     if not ARA or not baslik:
         SON_DURUM.append("arama kapalı")
         return None
-    for ara in (google_books, open_library):
-        sonuc = ara(baslik)
-        if sonuc:
-            return sonuc
-    return None
+    g = google_books(baslik)
+    if g and not kucuk_mu(g[1]):
+        return g
+    a = apple_books(baslik)
+    if a:
+        return a
+    if g:
+        return g
+    return open_library(baslik)
 
 
 # ---------------------------------------------------------------- kitabın kendi kapağı / üretilen kapak
@@ -398,14 +436,16 @@ def hepsi(zorla=False, dedplay=None):
         mp3 = sorted(glob.glob(os.path.join(glob.escape(os.path.join(dedplay, "MP3", ad)), "*.mp3")))
         once = onbellek_nereden(j)
         hepsi_kapakli = all(m4b_kapagi_var(p) for p in yollar)
-        if hepsi_kapakli and not zorla and once != "üretilen kapak":
+        if hepsi_kapakli and not zorla and once != "üretilen kapak" and not kucuk_mu(once):
             continue
-        if once == "üretilen kapak":   # daha önce bulunamamış: yalnız internette yeniden ara
+        if once == "üretilen kapak" or kucuk_mu(once):   # bulunamamış ya da küçük: internette yeniden ara
             sonuc = internetten(ad) or (j.get("title") and sade(j["title"]) != sade(ad) and internetten(j["title"]))
+            if sonuc and kucuk_mu(once) and kucuk_mu(sonuc[1]):
+                sonuc = None                      # daha iyisi yok, olduğu gibi kalsın
             if sonuc:
                 _kaydet(j, *sonuc)
             elif hepsi_kapakli and not zorla:
-                print(f"{ad}: üretilen kapak kaldı ({'; '.join(x for x in SON_DURUM if x)})", flush=True)
+                print(f"{ad}: {once} kaldı ({'; '.join(x for x in SON_DURUM if x)})", flush=True)
                 continue
         nereden = ekle(j, ad, yollar, mp3, zorla=True)
         if nereden == "önbellek":

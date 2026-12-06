@@ -183,40 +183,38 @@ kapak._GOOGLE["kapali"] = False
 veri, nereden = kapak.internetten("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı")
 assert nereden.startswith("Google Books (küçük)") and Image.open(io.BytesIO(veri)).size == (128, 198), nereden
 assert kapak.resim_uygun(bant()) is None and kapak.resim_uygun(resim(128, 198)) is None   # varsayılan: 200 px
-# 11) 0.5.113: Google'da resim yok → Kitapyurdu araması (ürün kutusu, büyük boy wi:800), yanlış kitap atlanır
-KY_HTML = """<html><body><div id="product-table">
-<div class="product-cr"><div class="image"><a href="https://www.kitapyurdu.com/kitap/bulanti/1.html">
-<img src="https://img.kitapyurdu.com/v1/getImage/fn:1/wi:220/wh:true" alt="Bulantı"></a></div>
-<div class="name"><a href="https://www.kitapyurdu.com/kitap/bulanti/1.html"><span>Bulantı</span></a></div>
-<div class="author"><span>Jean Paul Sartre</span></div></div>
-<div class="product-cr"><div class="image"><a href="https://www.kitapyurdu.com/kitap/varlik-ve-hiclik/2.html?path=1">
-<img data-src="https://img.kitapyurdu.com/v1/getImage/fn:2/wi:220/wh:true" src="/img/bos.gif" alt="Varlık ve Hiçlik"></a></div>
-<div class="name"><a href="https://www.kitapyurdu.com/kitap/varlik-ve-hiclik/2.html?path=1"><span>Varlık ve Hiçlik &amp; Fenomenolojik Ontoloji Denemesi</span></a></div>
-<div class="author"><span>Jean Paul Sartre</span></div></div>
-</div></body></html>"""
+# 11) 0.5.114: Google'da resim yok → D&R araması (sunucudan alınan gerçek yapı), yanlış kitap atlanır, büyük boy istenir
+def dr_urun(no, baslik, yazar):
+    h = f"/kitap/x/urunno={no}"
+    return (f'<div class="prd"><div class="product-img aaa"><a class="js-search-prd-item" href="{h}">'
+            f'<img alt="{baslik}" class="lazyload" data-src="https://i.dr.com.tr/cache/180x245-0/originals/{no}-1.jpg"/></a></div>'
+            f'<div class="prd-infos"><h3 class="seo-heading"><a href="{h}" title="{baslik}">{baslik[:20]}...</a></h3>'
+            f'<h3 class="seo-heading"><a class="who font-weight-bold" href="/yazar/y/s=1" title="{yazar}">{yazar}</a></h3></div></div>')
+DR_HTML = ("<html><body>" + dr_urun("0000000414516", "Varlık Tutulması: Sartre Tiyatrosunda Varlık ve Hiçlik", "Ahmet Bozkurt")
+           + dr_urun("0000000302616", "Varlık ve Hiçlik", "Jean-Paul Sartre") + "</body></html>")
 istek = []
-def sahte_ky(url, params=None, headers=None, **kw):
+def sahte_dr(url, params=None, headers=None, **kw):
     istek.append((url, params, headers))
     if "googleapis" in url:
         return Y(js={"items": [{"id": "Q", "volumeInfo": {"title": "Varlik ve Hiclik", "authors": ["Jean-Paul Sartre"]}}]})
-    if "kitapyurdu.com/index.php" in url:
-        y = Y(); y.text = KY_HTML; return y
-    if "fn:2/wi:800" in url:
-        return Y(icerik=resim(800, 1200))
-    if "fn:1/" in url:
+    if url == "https://www.dr.com.tr/search":
+        y = Y(); y.text = DR_HTML; return y
+    if url == "https://i.dr.com.tr/cache/600x600-0/originals/0000000302616-1.jpg":
+        return Y(icerik=resim(441, 600))
+    if "0000000414516" in url:
         raise AssertionError("yanlış kitap")
     return Y(404)
-kapak.requests.get = sahte_ky
+kapak.requests.get = sahte_dr
 kapak._GOOGLE["kapali"] = False
-adaylar = kapak.ky_adaylar(KY_HTML)
-assert [x[0] for x in adaylar] == ["Bulantı", "Varlık ve Hiçlik & Fenomenolojik Ontoloji Denemesi"], adaylar
+assert kapak.dr_adaylar(DR_HTML) == [
+    ("Varlık Tutulması: Sartre Tiyatrosunda Varlık ve Hiçlik", "Ahmet Bozkurt", "https://i.dr.com.tr/cache/180x245-0/originals/0000000414516-1.jpg"),
+    ("Varlık ve Hiçlik", "Jean-Paul Sartre", "https://i.dr.com.tr/cache/180x245-0/originals/0000000302616-1.jpg")], kapak.dr_adaylar(DR_HTML)
 veri, nereden = kapak.internetten("Varlık ve Hiçlik - Jean-Paul Sartre")
-assert nereden.startswith("Kitapyurdu: Varlık ve Hiçlik"), nereden
-assert any("Mozilla" in (h or {}).get("User-Agent", "") for u, p, h in istek if "kitapyurdu" in u)
-assert all("itunes" not in u for u, p, h in istek)
+assert nereden == "D&R: Varlık ve Hiçlik" and Image.open(io.BytesIO(veri)).size == (441, 600), nereden
+assert any("Mozilla" in (h or {}).get("User-Agent", "") for u, p, h in istek if "dr.com.tr/search" in u)
+assert all("itunes" not in u and "kitapyurdu" not in u for u, p, h in istek)
 
-# 12) aramada resim yoksa kitabın sayfasındaki og:image; küçük Google kapağı Kitapyurdu'nunkiyle değiştirilir
-SAYFA = '<html><head><meta property="og:image" content="https://img.kitapyurdu.com/v1/getImage/fn:9/wi:500/wh:true"></head></html>'
+# 12) büyük boy yoksa aramadaki 180x245 alınır; küçük Google kapağı D&R'ınkiyle değiştirilir
 def sahte_ikisi(url, params=None, **kw):
     if "googleapis" in url:
         return Y(js={"items": [{"id": "K", "volumeInfo": {"title": "Eski Kitap",
@@ -225,22 +223,19 @@ def sahte_ikisi(url, params=None, **kw):
         return Y(icerik=bant())
     if "id=K" in url:
         return Y(icerik=resim(128, 190))
-    if "kitapyurdu.com/index.php" in url:
-        y = Y(); y.text = ('<div><a href="/kitap/eski-kitap/9.html"><span class="name">Eski Kitap</span></a></div>'
-                           if ky_var["v"] else "<div></div>"); return y
-    if "kitapyurdu.com/kitap/eski-kitap/9.html" in url:
-        y = Y(); y.text = SAYFA; return y
-    if "fn:9/wi:800" in url:
-        return Y(icerik=resim(900, 1300))
+    if url == "https://www.dr.com.tr/search":
+        y = Y(); y.text = dr_urun("9", "Eski Kitap", "X") if dr_var["v"] else "<div></div>"; return y
+    if url == "https://i.dr.com.tr/cache/180x245-0/originals/9-1.jpg":
+        return Y(icerik=resim(180, 245))
     return Y(404)
-ky_var = {"v": False}
+dr_var = {"v": False}
 kapak.requests.get = sahte_ikisi
 assert kapak.internetten("Eski Kitap")[1].startswith("Google Books (küçük)")
 kapak._kaydet({"id": "ad-Eski_Kitap"}, kapak.jpeg(resim(128, 190)), "Google Books (küçük): Eski Kitap")
 assert kapak.hepsi(dedplay=d) == 0                 # daha iyisi yok: küçük kalır
-ky_var["v"] = True
+dr_var["v"] = True
 assert kapak.hepsi(dedplay=d) == 1
 gom = bytes(MP4(os.path.join(d, "M4B", "Eski Kitap - 1.m4b")).tags["covr"][0])
-assert Image.open(io.BytesIO(gom)).size == (900, 1300), Image.open(io.BytesIO(gom)).size
+assert Image.open(io.BytesIO(gom)).size == (180, 245), Image.open(io.BytesIO(gom)).size
 kapak.dene("Eski Kitap")
 print("TAMAM test_0606")

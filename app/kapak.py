@@ -58,10 +58,10 @@ def baslik_tutar(aranan, bulunan):
 
 
 # ---------------------------------------------------------------- resim denetimi
-def resim_uygun(veri):
+def resim_uygun(veri, en_az=200):
     """Gerçek bir kapak mı: açılabilen, en az 200 px genişlikte, dik ya da kareye yakın, düz renk olmayan resim
     (Google'ın 'resim yok' yer tutucusu ve boş görseller elenir). Uygunsa JPEG baytları, değilse None."""
-    if not veri or len(veri) < 3000:
+    if not veri or len(veri) < 1000:
         return None
     try:
         from PIL import Image, ImageStat
@@ -71,7 +71,7 @@ def resim_uygun(veri):
     except Exception:
         return None
     w, h = img.size
-    if w < 200 or h < 250 or h < w * 0.9:
+    if w < en_az or h < en_az * 1.2 or h < w * 0.9:
         return None
     if max(ImageStat.Stat(img.convert("L")).stddev) < 12:
         return None
@@ -173,7 +173,7 @@ def google_books(ad, bekle=time.sleep):
     except Exception as e:
         SON_DURUM.append(f"Google bağlantı yok ({type(e).__name__})")
         return None
-    resimli = 0
+    resimli, tutan, kucukler = 0, 0, []
     for it in items:
         v = it.get("volumeInfo") or {}
         tam = v.get("title", "") + (": " + v["subtitle"] if v.get("subtitle") else "")
@@ -184,12 +184,23 @@ def google_books(ad, bekle=time.sleep):
         resimli += 1
         if not (sonuc_tutar(ad, v.get("title", ""), v.get("authors") or ()) or sonuc_tutar(ad, tam, v.get("authors") or ())):
             continue
+        tutan += 1
         url = url.replace("http://", "https://").replace("&edge=curl", "")
-        for u in (re.sub(r"zoom=\d", "zoom=0", url) + "&fife=w1000", url):   # önce büyük boy
+        # Büyük boy: yayıncı kapağı ya da zoom=0. Kapağı olmayan kitapta Google 1000×160 'resim yok' bandı verir (elenir).
+        buyuk = [re.sub(r"zoom=\d", "zoom=0", url) + "&fife=w1000"]
+        if it.get("id"):
+            buyuk.insert(0, f"https://books.google.com/books/publisher/content/images/frontcover/{it['id']}?fife=w800-h1200")
+        for u in buyuk:
             ok = resim_uygun(_indir(u))
             if ok:
                 return ok, f"Google Books: {tam}"
-    SON_DURUM.append(f"Google {len(items)} sonuç/{resimli} resimli, tutan yok")
+        kucuk = _indir(url)            # çoğu Türkçe kitapta yalnız 128 px küçük kapak var
+        if resim_uygun(kucuk, en_az=100):
+            kucukler.append((len(kucuk), kucuk, tam))
+    if kucukler:
+        _, veri, tam = max(kucukler, key=lambda x: x[0])
+        return jpeg(veri), f"Google Books (küçük): {tam}"
+    SON_DURUM.append(f"Google {len(items)} sonuç/{resimli} resimli/{tutan} tutan, kapak yok")
     return None
 
 

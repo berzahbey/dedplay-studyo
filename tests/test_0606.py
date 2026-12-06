@@ -156,4 +156,21 @@ kapak._GOOGLE["kapali"] = False
 assert kapak.internetten("Bir Kitap") is None and sayac["g"] == 3 and anahtarlar[0] == "ANAHTAR"
 assert kapak.internetten("İki Kitap") is None and sayac["g"] == 3        # artık atlanıyor
 assert "bu turda atlandı" in kapak.SON_DURUM[0]
+# 10) 0.5.110: büyük boy yerine Google 1000×160 'resim yok' bandı verir → 128 px küçük kapak alınır
+def bant():
+    img = Image.new("RGB", (1000, 160), (200, 200, 200)); b = io.BytesIO(); img.save(b, "PNG"); return b.getvalue()
+def sahte_kucuk(url, params=None, **kw):
+    if "googleapis" in url:
+        return Y(js={"items": [{"id": "ABC", "volumeInfo": {"title": "100 soruda tasavvuf", "authors": ["Abdülbâki Gölpınarlı"],
+                     "imageLinks": {"thumbnail": "http://books.google.com/books/content?id=ABC&printsec=frontcover&img=1&zoom=1&edge=curl"}}}]})
+    if "frontcover/ABC" in url or "fife=w1000" in url:
+        return Y(icerik=bant())
+    if "id=ABC" in url:
+        return Y(icerik=resim(128, 198))
+    return Y(404)
+kapak.requests.get = sahte_kucuk
+kapak._GOOGLE["kapali"] = False
+veri, nereden = kapak.internetten("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı")
+assert nereden.startswith("Google Books (küçük)") and Image.open(io.BytesIO(veri)).size == (128, 198), nereden
+assert kapak.resim_uygun(bant()) is None and kapak.resim_uygun(resim(128, 198)) is None   # varsayılan: 200 px
 print("TAMAM test_0606")

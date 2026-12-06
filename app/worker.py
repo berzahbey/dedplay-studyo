@@ -178,6 +178,8 @@ def ses_satirlari(tr, title="", tekrar=None):
     satirlar = [ses_metni(x) for x in satirlar]  # 0.5.43: yazarın kaynak gösterimleri ("(Kehf, 110)", "(M. 54)", "(Müslim)") okunmaz
     satirlar = [_UST_RAKAM.sub("", _OCR_NOT.sub("", x)) for x in satirlar]        # dipnot işareti "önemlidir.¹", OCR'lı "[lO]" okunmaz
     satirlar = [x for x in satirlar if not _TARAMA_NOTU.search(x) and not kaynak_satiri_mi(x)]   # 0.5.99: tarama notu, "Darakutnî, IV, 227."
+    # 0.5.115: paylaşım damgası ("(100+ kitap pdf)"), e-kitap uyarısı, künye bloğu okunmaz; paragraf içindeki adres/telefon/ISBN silinir
+    satirlar = [ses_suzgec.iletisim_sil(x) for x in satirlar if not ses_suzgec.paylasim_notu_mu(x)]
     satirlar = [sesli_sayilar(x) for x in satirlar]                              # 0.5.99: "III. Selim", "19. yüzyıl" yazıyla
     satirlar = [x for x in satirlar if x.strip() and not kaynak_dizisi_mi(x)]   # 0.5.63
     satirlar = ses_suzgec.suz(satirlar)                                         # 0.5.102: okunabilirlik (çöp, dipnot, başlık no …)

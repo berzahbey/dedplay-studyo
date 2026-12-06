@@ -252,6 +252,12 @@ def _dosya_ekle(kid, yol):
         os.remove(os.path.join(klasor(kid), "kitap.denetimsiz.json"))
     except OSError:
         pass
+    # 0.5.115: metin kullanılamıyorsa (boş, bölümleri boş, yazı tipi kodlaması bozuk) kitap burada "hata" olur:
+    # EPUB, denetim, Osmanlıca ve seslendirme yapılmaz. kitap.json yazılmış kalır.
+    from . import saglik
+    neden = saglik.sorun(kit, kit.get("kunye", {}).get("asil_dil") or "tr")
+    if neden:
+        raise ValueError(neden)
 
 
 OSM_BAGLANTI_DENEME = int(os.environ.get("OSM_BAGLANTI_DENEME", "20"))   # 0.5.101: çevirici yeniden başlarken bekleme

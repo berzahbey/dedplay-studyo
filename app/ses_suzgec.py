@@ -308,3 +308,44 @@ def suz(satirlar):
     """Seslendirme satırları: aralıklı başlık birleşir, künye blokları ve okunmaz satırlar çıkar, satır içi çöp temizlenir."""
     satirlar = kunye_sil([harf_aralikli_birlestir(x) for x in satirlar])
     return [z for z in (satir_ici_temizle(y) for y in satirlar if not okunmaz_neden(y)) if z.strip() and not okunmaz_neden(z)]
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# 0.5.115 (6 Aralık 2026 çıktı denetimi, 291 kitap): paylaşım sitelerinin damgası ve e-kitap uyarıları, uzun satırdaki künye ve
+# iletişim bilgisi okunuyordu: "Tasavvuf Kütüphanesi (100+ kitap pdf)" 39 kitapta; "görme özürlüler için … 24 saat içinde silin"
+# 10 kitapta (Necip Fazıl kitaplarında 12 kez); web adresi 22, telefon/e-posta 20, ISBN 10 kitapta. okunmaz_neden yalnız kısa
+# (≤20 kelime) künye satırını tanıyordu; uzun künye bloğu ve paragrafın içindeki adres/telefon okunuyordu.
+_PAYLASIM_DAMGASI = re.compile(r"\(\s*\d+\s*\+?\s*kitap(?:\s*(?:pdf|epub|arşivi))?\s*\)|^\s*Notice\s*$|hocr-to-epub", re.I)
+_EKITAP_UYARI = [re.compile(p, re.I) for p in (
+    r"g[öo]rme\s+(?:[öo]z[üu]rl|engell)", r"braille", r"ekran\s+okuyucu", r"\be-?kitap", r"telif\s+hak",
+    r"24\s+saat(?:\s+i[çc]inde|\s+s[üu]reli|liğine)?\s+(?:sil|kullan)", r"yay[ıi]n\s*ev(?:ler)?ine\s+zarar",
+    r"ticari\s+(?:ama[çc]|[çc][ıi]kar)", r"5846\s+say[ıi]l[ıi]", r"maddi\s+[çc][ıi]kar", r"kitap[çc][ıi]lardan\s+(?:al|temin)")]
+_EKITAP_GUCLU = 3   # ilk üç (görme özürlü/engelli, Braille, ekran okuyucu) kısa satırda tek başına yeter
+_KUNYE_ISARET = [re.compile(p, re.I) for p in (
+    r"\b(?:Tel|Tlf|Telefon|Faks|Fax|GSM|Tel-Fax)\s*[.:]{0,2}\s*[(+]?\d", r"\bISBN\b|\bISSN\b", r"Sertifika\s+No", r"www\.|https?://|\.com\b",
+    r"\be-?posta\s*:|\bE-?mail\s*:", r"Bask[ıi]\s+(?:y[ıi]l[ıi]|adedi|tarihi)|\b\d{1,2}\.\s*Bask[ıi]\b", r"\bDa[gğ][ıi]t[ıi]m\b",
+    r"\bDizgi\b", r"\bMatbaa", r"San\.?\s+ve\s+Tic\.", r"\bAdres\s*:", r"\b(?:Cad|Sok)\.|\bSokak\s+No\b", r"\bYay[ıi]n\s+(?:Kodu|No)\b")]
+_ILETISIM_PARCA = re.compile(
+    r"(?:https?://|www\.)\S+(?:\s+[\w-]+@\S+)?|\b[\w.&-]+@[\w-]+\.[\w.]+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org)(?:\.tr)?\b\S*"
+    r"|\b(?:Tel|Tlf|Telefon|Faks|Fax|GSM|Tel-Fax)\s*[.:]{0,2}\s*[(+]?\d[\d\s().\-/+]{4,}\d(?:\s*(?:pbx|-\d+))*"
+    r"|\b(?:ISBN|ISSN)\s*:?\s*[\dX][\dX.\- ]{6,}[\dX]|\be-?posta\s*:\s*\S+", re.I)
+
+
+def paylasim_notu_mu(s):
+    """Satır paylaşım sitesinin damgası, e-kitap uyarısı ya da künye bloğu mu (seslendirmede okunmaz)."""
+    t = (s or "").strip()
+    if not t:
+        return False
+    n = len(t.split())
+    if _PAYLASIM_DAMGASI.search(t) and n <= 10:
+        return True
+    uy = [bool(r.search(t)) for r in _EKITAP_UYARI]
+    if (sum(uy) >= 2 and n <= 200) or (any(uy[:_EKITAP_GUCLU]) and n <= 15):
+        return True
+    return sum(1 for r in _KUNYE_ISARET if r.search(t)) >= 3 and n <= 150
+
+
+def iletisim_sil(s):
+    """Paragrafın içindeki web adresi, e-posta, telefon/faks ve ISBN okunmaz ("… adresinden indirebilirsiniz" kalır)."""
+    if not s or not _ILETISIM_PARCA.search(s):
+        return s
+    return re.sub(r"\s{2,}", " ", _ILETISIM_PARCA.sub(" ", s)).strip()

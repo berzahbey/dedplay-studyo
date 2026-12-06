@@ -27,6 +27,8 @@ class S(BaseHTTPRequestHandler):
 s = HTTPServer(("127.0.0.1", 0), S); threading.Thread(target=s.serve_forever, daemon=True).start()
 os.environ["STUDYO_GEMINI_URL"] = f"http://127.0.0.1:{s.server_port}/v1beta"
 from kutuphane import yz, depo  # noqa: E402
+from kutuphane import saglik  # noqa: E402
+saglik.EN_AZ_KELIME = 0   # 0.5.115: deneme kitabı birkaç cümle; kitap sağlığı denetimi burada sınanmıyor (test_0615)
 yz.time.sleep = lambda x: None
 yz.ayar_yaz(anahtar="AIzaTEST")
 hata = []

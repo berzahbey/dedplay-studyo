@@ -66,6 +66,8 @@ threading.Thread(target=sunucu.serve_forever, daemon=True).start()
 os.environ["STUDYO_GEMINI_URL"] = f"http://127.0.0.1:{sunucu.server_port}/v1beta"
 
 from kutuphane import cikti, depo, yz  # noqa: E402
+from kutuphane import saglik  # noqa: E402
+saglik.EN_AZ_KELIME = 0   # 0.5.115: deneme kitabı birkaç cümle; kitap sağlığı denetimi burada sınanmıyor (test_0615)
 from kutuphane import denetim as D  # noqa: E402
 from kutuphane import kitap as K  # noqa: E402
 from app.ses import ses_metni  # noqa: E402

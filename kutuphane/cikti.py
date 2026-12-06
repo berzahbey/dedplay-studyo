@@ -175,9 +175,21 @@ def ses_disi_bloklar(gor, ana_dil="tr"):
             nedenler[i] = "liste (devam)"
         else:
             bolge = None
+    def kelime(bo):
+        return sum(len((b["metin"].get(ana_dil) or "").split()) for b in bo["bloklar"] if b["tur"] != "baslik")
+    kel = [kelime(bo) for bo in bolumler]
     for i in range(1, len(bolumler) - 1):
-        if not nedenler[i] and nedenler[i - 1] and nedenler[i + 1] and len(bolumler[i]["bloklar"]) <= 6:
+        # 0.5.115: "ara" yalnız kısa bölüm (≤ 150 kelime: sonnotların arasındaki 'SONUÇ' alt başlığı). DİA ciltlerinde her madde
+        # iki BİBLİYOGRAFYA başlığının arasında ve çoğu 6 paragraftan kısa: maddelerin %60-80'i seslendirmeye gitmiyordu.
+        if not nedenler[i] and nedenler[i - 1] and nedenler[i + 1] and len(bolumler[i]["bloklar"]) <= 6 and kel[i] <= 150:
             nedenler[i] = "ara"
+    # 0.5.115: başlığından değil içeriğinden tanınan bölüm kitabın %40'ından büyükse (ve en az 3000 kelime) ana metindir. Başlıksız (Internet Archive)
+    # kitapta bütün metin tek bölüm; sayfa sayfa paragraflarda yıl + şehir geçtiği için "kaynakça" sayılıyor, hiçbir şey
+    # seslendirilmiyordu (Mustafa Aşkar, Necdet Yılmaz).
+    toplam = sum(kel) or 1
+    for i, n in enumerate(nedenler):
+        if n and not n.startswith("başlık:") and kel[i] > 0.4 * toplam and kel[i] >= 3000:
+            nedenler[i] = None
     return {b["id"]: n for bo, n in zip(bolumler, nedenler) if n for b in bo["bloklar"]}
 
 

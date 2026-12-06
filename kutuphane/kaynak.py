@@ -5021,7 +5021,9 @@ def _dosya_adindan(yol):
 
 def _anlamli(s):
     s = (s or "").strip()
-    return s and not re.search(r"microsoft|word|untitled|adsız|\.docx?|\.pdf|^[\d\W]+$", s, re.I) and len(s) < 150
+    # 0.5.115: paylaşım sitesinin damgası eser adı sayılmaz: "Tasavvuf Kütüphanesi (100+ kitap pdf)" iki kitabın adı olmuştu
+    return s and not re.search(r"microsoft|word|untitled|adsız|\.docx?|\.pdf|^[\d\W]+$|\(\s*\d+\s*\+?\s*kitap|kitap\s+pdf|"
+                               r"e-?kitap|internet\s+archive|www\.|\.com\b|https?://", s, re.I) and len(s) < 150
 
 
 _DUZ_NOT_BAS = re.compile(r"^\s*\[(\d{1,4})\]\s+(?=\S)")

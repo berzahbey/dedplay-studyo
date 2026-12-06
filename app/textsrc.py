@@ -420,6 +420,7 @@ def _dipnotlari_duzenle(paras):
 _TR_KELIME = {"ve", "bir", "bu", "ile", "da", "de", "ki", "gibi", "olan", "için", "daha", "çok", "olarak", "ise"}
 _TR_OZEL = set("ığşİŞĞ")
 _COP = re.compile(r"[\^$*|<>~{}\\]|[a-zçöü]\d[a-zçöü]", re.I)
+_KONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def katman_bozuk_mu(metin: str) -> bool:
@@ -430,7 +431,10 @@ def katman_bozuk_mu(metin: str) -> bool:
     turkce = sum(1 for w in kelimeler if w in _TR_KELIME) / len(kelimeler) > 0.03
     ozel_oran = sum(1 for c in harfler if c in _TR_OZEL) / len(harfler)
     cop_oran = len(_COP.findall(metin)) / max(1, len(kelimeler))
-    return (turkce and ozel_oran < 0.015) or cop_oran > 0.03
+    # 0.5.115: yazı tipinin Unicode tablosu bozuk: Türkçe harfler kontrol karakteri olarak çıkıyor (İzutsu: İ→\x01, ş→\x02, ğ→\x04;
+    # "baka", "deildir", "bn Arabî"). ı ve ü yerinde olduğu için özel harf oranı düşmüyordu.
+    kontrol = len(_KONTROL.findall(metin))
+    return (turkce and ozel_oran < 0.015) or cop_oran > 0.03 or (kontrol >= 20 and kontrol > 0.002 * len(harfler))
 
 
 _NUMARA = re.compile(r"\d{1,3}\s*[.)]")

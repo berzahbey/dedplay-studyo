@@ -614,6 +614,17 @@ def save_outputs_yeni(j, parts, name):
             hedef = os.path.join(md, f"{name}.m4b" if len(m4bs) == 1 else f"{name} - {i}.m4b")
             _bagla(src, hedef + ".tmp")
             os.replace(hedef + ".tmp", hedef)
+    # 0.5.106: kapak resmi (kitabın kendi kapağı → internette adıyla arama → üretilen kapak), M4B ve MP3'lere gömülür
+    try:
+        from . import kapak
+        md = os.path.join(DEDPLAY_DIR, "M4B")
+        m4b_son = [os.path.join(md, f"{name}.m4b" if len(m4bs) == 1 else f"{name} - {i}.m4b")
+                   for i in range(1, len(m4bs) + 1)] if m4bs else []
+        mp3_son = sorted(glob.glob(os.path.join(glob.escape(os.path.join(DEDPLAY_DIR, "MP3", name)), "*.mp3")))
+        if m4b_son or mp3_son:
+            kapak.ekle(j, name, m4b_son, mp3_son)
+    except Exception as e:
+        print(f"kapak eklenemedi ({name}): {e}", flush=True)
 
 
 def save_outputs(job_id):

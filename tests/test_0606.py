@@ -1,0 +1,98 @@
+"""0.5.106: kapak resmi — başlık eşleştirme, internet araması (taklit), üretilen kapak, M4B/MP3'e gömme, eski kitaplar.
+Hiçbir servis ya da internet çağrılmaz.
+  docker run --rm -v "$PWD":/k -w /k -e PYTHONPATH=/app:/k berzahbey/dedplay-studyo:latest python tests/test_0606.py"""
+import base64, io, os, random, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+kok = tempfile.mkdtemp()
+os.environ["DATA_DIR"] = os.environ["STUDYO_DATA_DIR"] = os.path.join(kok, "studyo")
+os.makedirs(os.environ["STUDYO_DATA_DIR"])
+from PIL import Image
+from app import db, kapak
+db.init()
+
+M4B = base64.b64decode('AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAAwdtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAAyAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACMXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAAyAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAAMgAAAQAAAEAAAAAAaltZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAB9AAAAKQFXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAFUbWluZgAAABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAEYc3RibAAAAGpzdHNkAAAAAAAAAAEAAABabXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAB9AAAAAAAA2ZXNkcwAAAAADgICAJQABAASAgIAXQBUAAAAAAB9AAAACwwWAgIAFFYhW5QAGgICAAQIAAAAgc3R0cwAAAAAAAAACAAAAAgAABAAAAAABAAACQAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAwAAAAEAAAAgc3RzegAAAAAAAAAAAAAAAwAAABUAAAAEAAAABAAAABRzdGNvAAAAAAAAAAEAAAMzAAAAGnNncGQBAAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAAAMAAAABAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDAAAAAIZnJlZQAAACVtZGF03gIATGF2YzYwLjMxLjEwMgACMEAOARggBwEYIAc=')
+MP3 = base64.b64decode('SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA/+M4wAAAAAAAAAAAAEluZm8AAAAPAAAABQAAAkAAgICAgICAgICAgICAgICAgICAgKCgoKCgoKCgoKCgoKCgoKCgoKCgwMDAwMDAwMDAwMDAwMDAwMDAwMDg4ODg4ODg4ODg4ODg4ODg4ODg4P//////////////////////////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQCwAAAAAAAAAJAvfdF8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/+MYxAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVV/+MYxDsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV/+MYxHYAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV/+MYxLEAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV/+MYxMQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV')
+
+
+def resim(w=400, h=600, gurultu=True):
+    img = Image.new("RGB", (w, h), (30, 60, 90))
+    if gurultu:
+        r = random.Random(1)
+        for _ in range(4000):
+            img.putpixel((r.randrange(w), r.randrange(h)), (r.randrange(256),) * 3)
+    b = io.BytesIO(); img.save(b, "PNG"); return b.getvalue()
+
+
+# 1) başlık eşleştirme
+assert kapak.baslik_tutar("Sözler", "SÖZLER")
+assert kapak.baslik_tutar("Lem'alar", "Lemalar")
+assert kapak.baslik_tutar("Mesnevi-i Nuriye", "Mesnevî-i Nûriye: Risale-i Nur Külliyatı")
+assert kapak.baslik_tutar("Ilm-i Hal_(OCR)", "İlm-i Hal")
+assert not kapak.baslik_tutar("Sözler", "Sözler Kitabı")
+assert not kapak.baslik_tutar("İslam Tarihi", "Osmanlı Tarihi")
+assert not kapak.baslik_tutar("Tefsir Usulü", "Hadis Usulü")
+
+# 2) resim denetimi
+assert kapak.resim_uygun(resim()) is not None
+assert kapak.resim_uygun(resim(gurultu=False)) is None          # düz renk (yer tutucu)
+assert kapak.resim_uygun(resim(120, 180)) is None               # çok küçük
+assert kapak.resim_uygun(resim(800, 300)) is None               # yatık
+assert kapak.resim_uygun(b"<html>yok</html>" * 400) is None
+
+# 3) Google Books taklidi: başlığı tutmayan sonuç atlanır, tutan alınır
+class Y:
+    def __init__(s, kod=200, js=None, icerik=b""): s.status_code, s._js, s.content = kod, js, icerik
+    def json(s): return s._js
+istekler = []
+def sahte_get(url, params=None, **kw):
+    istekler.append(url)
+    if "googleapis" in url:
+        return Y(js={"items": [
+            {"volumeInfo": {"title": "Sözler Üzerine Bir İnceleme", "imageLinks": {"thumbnail": "http://x/yanlis?zoom=1"}}},
+            {"volumeInfo": {"title": "Sözler", "imageLinks": {"thumbnail": "http://x/dogru?id=1&zoom=1&edge=curl"}}}]})
+    if "x/dogru" in url:
+        return Y(icerik=resim())
+    if "x/yanlis" in url:
+        raise AssertionError("yanlış kitabın kapağı indirildi")
+    return Y(404)
+kapak.requests.get = sahte_get
+veri, nereden = kapak.internetten("Sözler")
+assert nereden.startswith("Google Books") and veri[:2] == b"\xff\xd8", nereden
+assert any("zoom=0" in u and "https://" in u for u in istekler)
+
+# 4) Open Library'ye düşme
+def sahte_get2(url, params=None, **kw):
+    if "googleapis" in url: return Y(js={})
+    if "openlibrary.org/search" in url: return Y(js={"docs": [{"title": "Mesnevi", "cover_i": 42}]})
+    if "covers.openlibrary.org/b/id/42-L.jpg" in url: return Y(icerik=resim())
+    return Y(404)
+kapak.requests.get = sahte_get2
+assert kapak.internetten("Mesnevi")[1].startswith("Open Library")
+
+# 5) hiçbir yerde yoksa üretilen kapak; önbelleğe yazılır
+kapak.requests.get = lambda *a, **k: Y(404)
+jid = db.create_job("Bulunmaz Kitap.pdf", "tr")
+j = db.get(jid)
+veri, nereden = kapak.bul(j, "Bulunmaz Kitap")
+assert nereden == "üretilen kapak" and veri[:2] == b"\xff\xd8"
+assert os.path.exists(os.path.join(kapak.KAPAK_DIR, f"{jid}.jpg"))
+assert kapak.bul(j, "Bulunmaz Kitap")[1] == "önbellek"
+
+# 6) M4B ve MP3'e gömme
+d = os.path.join(kok, "dedplay"); os.makedirs(os.path.join(d, "M4B")); os.makedirs(os.path.join(d, "MP3", "Bulunmaz Kitap"))
+m = os.path.join(d, "M4B", "Bulunmaz Kitap.m4b"); open(m, "wb").write(M4B)
+p3 = os.path.join(d, "MP3", "Bulunmaz Kitap", "Bulunmaz Kitap - 001.mp3"); open(p3, "wb").write(MP3)
+assert not kapak.m4b_kapagi_var(m)
+kapak.ekle(j, "Bulunmaz Kitap", [m], [p3])
+assert kapak.m4b_kapagi_var(m)
+from mutagen.id3 import ID3
+assert ID3(p3).getall("APIC")[0].data[:2] == b"\xff\xd8"
+
+# 7) eski kitaplar: kapağı olan atlanır, olmayan (Stüdyo kaydı olmasa da, çok parçalı) eklenir
+for i in (1, 2):
+    open(os.path.join(d, "M4B", f"Eski Kitap - {i}.m4b"), "wb").write(M4B)
+assert kapak.hepsi(dedplay=d) == 1
+assert kapak.m4b_kapagi_var(os.path.join(d, "M4B", "Eski Kitap - 2.m4b"))
+assert kapak.hepsi(dedplay=d) == 0
+assert kapak.hepsi(zorla=True, dedplay=d) == 2
+print("TAMAM test_0606")

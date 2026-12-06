@@ -100,47 +100,96 @@ def _indir(url):
 
 
 # ---------------------------------------------------------------- internet araması
-def google_books(baslik):
-    q = f'intitle:"{ana_baslik(baslik)}"'
+SON_DURUM = []   # son aramanın kısa dökümü (toplu eklemede neden bulunamadığını yazmak için)
+
+
+def parcala(ad):
+    """'100 Soruda Tasavvuf - Abdulbaki Gölpınarlı' → ['100 Soruda Tasavvuf', 'Abdulbaki Gölpınarlı'].
+    Yalnız en az bir yanı boşluklu tire ayırır ('Mesnevi-i Nuriye', 'Arabi-tevilat' bölünmez); '(2017)' gibi ekler atılır."""
+    ad = re.sub(r"[\[(][^\])]*[\])]", " ", (ad or "").replace("_", " "))
+    return [p.strip(" -.,") for p in re.split(r"\s+[-–—]\s*|\s*[-–—]\s+", ad) if len(p.strip(" -.,")) >= 2]
+
+
+def _soyadlar(t):
+    return {w for w in sade(t).split() if len(w) >= 4}
+
+
+def sonuc_tutar(ad, baslik, yazarlar=()):
+    """Bulunan kitap (başlık, yazarlar) aranan ad mı? Addaki parçalardan biri başlığı tutmalı; geri kalan parçalar
+    yazar adı sayılır. Kısa başlıkta (< 12 harf, ör. 'Ahlak', 'Aristoteles') yazar da tutmalı (adda yazar varsa)."""
+    parcalar = parcala(ad) or [ad]
+    for i, p in enumerate(parcalar):
+        if not baslik_tutar(p, baslik):
+            continue
+        diger = " ".join(parcalar[:i] + parcalar[i + 1:])
+        if len(sade(ana_baslik(p))) >= 12 or not diger:
+            return True
+        if yazarlar and _soyadlar(diger) & _soyadlar(" ".join(yazarlar)):
+            return True
+    return False
+
+
+def _sorgu(ad):
+    return " ".join(parcala(ad)) or ad
+
+
+def google_books(ad):
     try:
         r = requests.get("https://www.googleapis.com/books/v1/volumes", headers=_UA, timeout=T,
-                         params={"q": q, "maxResults": 10, "printType": "books"})
-        items = r.json().get("items") or [] if r.status_code == 200 else []
-    except Exception:
+                         params={"q": _sorgu(ad), "maxResults": 20, "printType": "books"})
+        if r.status_code != 200:
+            SON_DURUM.append(f"Google {r.status_code}")
+            return None
+        items = r.json().get("items") or []
+    except Exception as e:
+        SON_DURUM.append(f"Google bağlantı yok ({type(e).__name__})")
         return None
+    resimli = 0
     for it in items:
         v = it.get("volumeInfo") or {}
         tam = v.get("title", "") + (": " + v["subtitle"] if v.get("subtitle") else "")
         il = v.get("imageLinks") or {}
         url = il.get("extraLarge") or il.get("large") or il.get("medium") or il.get("thumbnail") or il.get("smallThumbnail")
-        if not url or not (baslik_tutar(baslik, v.get("title", "")) or baslik_tutar(baslik, tam)):
+        if not url:
+            continue
+        resimli += 1
+        if not (sonuc_tutar(ad, v.get("title", ""), v.get("authors") or ()) or sonuc_tutar(ad, tam, v.get("authors") or ())):
             continue
         url = url.replace("http://", "https://").replace("&edge=curl", "")
         for u in (re.sub(r"zoom=\d", "zoom=0", url) + "&fife=w1000", url):   # önce büyük boy
             ok = resim_uygun(_indir(u))
             if ok:
                 return ok, f"Google Books: {tam}"
+    SON_DURUM.append(f"Google {len(items)} sonuç/{resimli} resimli, tutan yok")
     return None
 
 
-def open_library(baslik):
+def open_library(ad):
+    pr = parcala(ad)
     try:
         r = requests.get("https://openlibrary.org/search.json", headers=_UA, timeout=T,
-                         params={"title": ana_baslik(baslik), "fields": "title,subtitle,cover_i", "limit": 10})
-        docs = r.json().get("docs") or [] if r.status_code == 200 else []
-    except Exception:
+                         params={"q": _sorgu(ad), "fields": "title,subtitle,author_name,cover_i", "limit": 20})
+        if r.status_code != 200:
+            SON_DURUM.append(f"OpenLibrary {r.status_code}")
+            return None
+        docs = r.json().get("docs") or []
+    except Exception as e:
+        SON_DURUM.append(f"OpenLibrary bağlantı yok ({type(e).__name__})")
         return None
     for d in docs:
-        if not d.get("cover_i") or not baslik_tutar(baslik, d.get("title", "")):
+        if not d.get("cover_i") or not sonuc_tutar(ad, d.get("title", ""), d.get("author_name") or ()):
             continue
         ok = resim_uygun(_indir(f"https://covers.openlibrary.org/b/id/{d['cover_i']}-L.jpg?default=false"))
         if ok:
             return ok, f"Open Library: {d.get('title')}"
+    SON_DURUM.append(f"OpenLibrary {len(docs)} sonuç, tutan yok" if pr else "")
     return None
 
 
 def internetten(baslik):
+    del SON_DURUM[:]
     if not ARA or not baslik:
+        SON_DURUM.append("arama kapalı")
         return None
     for ara in (google_books, open_library):
         sonuc = ara(baslik)
@@ -183,11 +232,29 @@ def uretilen(baslik, osm_baslik=""):
         return jpeg(K.uret(baslik, ""))
 
 
-def bul(j, name):
-    """Kapak (JPEG baytları, nereden). Önbellekte varsa o."""
+def _kaydet(j, veri, nereden):
+    yol = os.path.join(KAPAK_DIR, f"{j['id']}.jpg")
+    os.makedirs(KAPAK_DIR, exist_ok=True)
+    with open(yol + ".tmp", "wb") as f:
+        f.write(veri)
+    os.replace(yol + ".tmp", yol)
+    with open(os.path.join(KAPAK_DIR, f"{j['id']}.txt"), "w") as f:
+        f.write(nereden + "\n")
+
+
+def onbellek_nereden(j):
+    try:
+        return open(os.path.join(KAPAK_DIR, f"{j['id']}.txt")).read().strip()
+    except Exception:
+        return ""
+
+
+def bul(j, name, yeniden_ara=False):
+    """Kapak (JPEG baytları, nereden). Önbellekte varsa o; yeniden_ara ile önbellekteki üretilen kapak yerine
+    internette yeniden aranır (bulunamazsa üretilen kalır)."""
     j = dict(j) if j is not None else None
     yol = os.path.join(KAPAK_DIR, f"{j['id']}.jpg") if j else None
-    if yol and os.path.exists(yol):
+    if yol and os.path.exists(yol) and not (yeniden_ara and onbellek_nereden(j) == "üretilen kapak"):
         return open(yol, "rb").read(), "önbellek"
     kaynak = db.source_path(j["id"], j["filename"]) if j and j.get("filename") else None
     veri, nereden = kendi_kapagi(kaynak), "kitabın kendi kapağı"
@@ -201,12 +268,7 @@ def bul(j, name):
     if not veri:
         veri, nereden = uretilen(name, (j or {}).get("osm_title") or ""), "üretilen kapak"
     if yol:
-        os.makedirs(KAPAK_DIR, exist_ok=True)
-        with open(yol + ".tmp", "wb") as f:
-            f.write(veri)
-        os.replace(yol + ".tmp", yol)
-        with open(os.path.join(KAPAK_DIR, f"{j['id']}.txt"), "w") as f:
-            f.write(nereden + "\n")
+        _kaydet(j, veri, nereden)
     return veri, nereden
 
 
@@ -239,13 +301,13 @@ def mp3_gom(yol, veri):
     t.save(yol)
 
 
-def ekle(j, name, m4bler, mp3ler=(), zorla=True):
+def ekle(j, name, m4bler, mp3ler=(), zorla=True, yeniden_ara=False):
     """Kapağı bulup verilen M4B ve MP3 dosyalarına gömer. Hata kitabın kaydını durdurmaz. Dönen: nereden ya da None."""
     j = dict(j) if j is not None else None
     m4bler = [p for p in m4bler if zorla or not m4b_kapagi_var(p)]
     if not m4bler and not mp3ler:
         return None
-    veri, nereden = bul(j, name)
+    veri, nereden = bul(j, name, yeniden_ara)
     for p in m4bler:
         try:
             m4b_gom(p, veri)
@@ -267,25 +329,42 @@ def _is_bul(ad):
 
 
 def hepsi(zorla=False, dedplay=None):
-    """/dedplay/M4B'deki kitaplara kapak ekler (eski kitaplar için)."""
+    """/dedplay/M4B'deki kitaplara kapak ekler (eski kitaplar için). Kapağı olan kitap atlanır; ama kapağı üretilen kapaksa
+    internette yeniden aranır, bulunursa değiştirilir. zorla: hepsine baştan (önbellekteki bulunmuş kapaklar korunur)."""
     dedplay = dedplay or os.environ.get("DEDPLAY_DIR", "/dedplay")
     md = os.path.join(dedplay, "M4B")
     gruplar = {}
     for p in sorted(glob.glob(os.path.join(glob.escape(md), "*.m4b"))):
         ad = re.sub(r" - \d+$", "", os.path.splitext(os.path.basename(p))[0])
         gruplar.setdefault(ad, []).append(p)
-    sayi = 0
+    sayi, bulunan, bozuk = 0, 0, []
     for ad, yollar in gruplar.items():
-        j = _is_bul(ad)
+        j = _is_bul(ad) or {"id": "ad-" + re.sub(r"[^\w-]", "_", ad)[:80], "filename": None, "title": ad, "osm_title": ""}
         mp3 = sorted(glob.glob(os.path.join(glob.escape(os.path.join(dedplay, "MP3", ad)), "*.mp3")))
-        if not zorla and all(m4b_kapagi_var(p) for p in yollar):
+        once = onbellek_nereden(j)
+        hepsi_kapakli = all(m4b_kapagi_var(p) for p in yollar)
+        if hepsi_kapakli and not zorla and once != "üretilen kapak":
             continue
-        if j is None:   # Stüdyo'da kaydı olmayan kitap: yalnız adla aranır
-            j = {"id": "ad-" + re.sub(r"[^\w-]", "_", ad)[:80], "filename": None, "title": ad, "osm_title": ""}
+        if once == "üretilen kapak":   # daha önce bulunamamış: yalnız internette yeniden ara
+            sonuc = internetten(ad) or (j.get("title") and sade(j["title"]) != sade(ad) and internetten(j["title"]))
+            if sonuc:
+                _kaydet(j, *sonuc)
+            elif hepsi_kapakli and not zorla:
+                print(f"{ad}: üretilen kapak kaldı ({'; '.join(x for x in SON_DURUM if x)})", flush=True)
+                continue
         nereden = ekle(j, ad, yollar, mp3, zorla=True)
+        if nereden == "önbellek":
+            nereden = onbellek_nereden(j) or nereden
+        for p in yollar:
+            if not m4b_kapagi_var(p):
+                bozuk.append(p)
         sayi += 1
-        print(f"{ad}: {nereden}", flush=True)
-    print(f"KAPAK n={sayi}", flush=True)
+        bulunan += nereden not in ("üretilen kapak",)
+        ek = f" ({'; '.join(x for x in SON_DURUM if x)})" if nereden == "üretilen kapak" and SON_DURUM else ""
+        print(f"{ad}: {nereden}{ek}", flush=True)
+    for p in bozuk:
+        print(f"BOZUK M4B (kapak gömülemedi, dosya okunamıyor): {p}", flush=True)
+    print(f"KAPAK n={sayi} internetten/kendi={bulunan} bozuk={len(bozuk)}", flush=True)
     return sayi
 
 

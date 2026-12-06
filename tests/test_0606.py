@@ -18,7 +18,7 @@ def resim(w=400, h=600, gurultu=True):
     img = Image.new("RGB", (w, h), (30, 60, 90))
     if gurultu:
         r = random.Random(1)
-        for _ in range(4000):
+        for _ in range(w * h // 40):
             img.putpixel((r.randrange(w), r.randrange(h)), (r.randrange(256),) * 3)
     b = io.BytesIO(); img.save(b, "PNG"); return b.getvalue()
 
@@ -31,6 +31,18 @@ assert kapak.baslik_tutar("Ilm-i Hal_(OCR)", "İlm-i Hal")
 assert not kapak.baslik_tutar("Sözler", "Sözler Kitabı")
 assert not kapak.baslik_tutar("İslam Tarihi", "Osmanlı Tarihi")
 assert not kapak.baslik_tutar("Tefsir Usulü", "Hadis Usulü")
+
+# 1b) 0.5.107: "Kitap - Yazar" adları
+assert kapak.parcala("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı") == ["100 Soruda Tasavvuf", "Abdulbaki Gölpınarlı"]
+assert kapak.parcala("Arabi-tevilat") == ["Arabi-tevilat"]
+assert kapak.parcala("A.E. Affifi -Muhyiddini İbnu’l-Arabi'nin Tasavvuf Felsefesi")[1].startswith("Muhyiddini")
+assert kapak.parcala("Arzuların Tercümanı - Muhyiddin İbn Arabî (2017)") == ["Arzuların Tercümanı", "Muhyiddin İbn Arabî"]
+assert kapak.sonuc_tutar("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı", "100 Soruda Tasavvuf")
+assert kapak.sonuc_tutar("A.E. Affifi -Muhyiddini İbnu’l-Arabi'nin Tasavvuf Felsefesi",
+                         "Muhyiddini İbnu'l-Arabi'nin Tasavvuf Felsefesi", ["A. E. Affifi"])
+assert kapak.sonuc_tutar("Ahlak - İbni Miskeveyh", "Ahlak", ["İbn Miskeveyh"])
+assert not kapak.sonuc_tutar("Ahlak - İbni Miskeveyh", "Ahlak", ["Nurettin Topçu"])      # kısa başlık, başka yazar
+assert not kapak.sonuc_tutar("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı", "100 Soruda İslam")
 
 # 2) resim denetimi
 assert kapak.resim_uygun(resim()) is not None
@@ -59,6 +71,20 @@ kapak.requests.get = sahte_get
 veri, nereden = kapak.internetten("Sözler")
 assert nereden.startswith("Google Books") and veri[:2] == b"\xff\xd8", nereden
 assert any("zoom=0" in u and "https://" in u for u in istekler)
+
+# 3b) "Kitap - Yazar" adıyla arama: sorguda tire yok, sonuç başlığı kitap kısmını tutuyor
+sorgular = []
+def sahte_get3(url, params=None, **kw):
+    if "googleapis" in url:
+        sorgular.append(params["q"])
+        return Y(js={"items": [{"volumeInfo": {"title": "100 Soruda Tasavvuf", "authors": ["Abdülbâki Gölpınarlı"],
+                                               "imageLinks": {"thumbnail": "http://x/dogru?zoom=1"}}}]})
+    if "x/dogru" in url:
+        return Y(icerik=resim())
+    return Y(404)
+kapak.requests.get = sahte_get3
+assert kapak.internetten("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı")[1].startswith("Google Books")
+assert sorgular == ["100 Soruda Tasavvuf Abdulbaki Gölpınarlı"], sorgular
 
 # 4) Open Library'ye düşme
 def sahte_get2(url, params=None, **kw):
@@ -93,6 +119,20 @@ for i in (1, 2):
     open(os.path.join(d, "M4B", f"Eski Kitap - {i}.m4b"), "wb").write(M4B)
 assert kapak.hepsi(dedplay=d) == 1
 assert kapak.m4b_kapagi_var(os.path.join(d, "M4B", "Eski Kitap - 2.m4b"))
-assert kapak.hepsi(dedplay=d) == 0
+assert kapak.hepsi(dedplay=d) == 0                 # üretilen kapak: yeniden arandı, yine yok, dokunulmadı
 assert kapak.hepsi(zorla=True, dedplay=d) == 2
+
+# 8) önceden üretilen kapak sonradan internette bulunursa değiştirilir
+def sahte_get4(url, params=None, **kw):
+    if "googleapis" in url:
+        return Y(js={"items": [{"volumeInfo": {"title": "Eski Kitap", "imageLinks": {"thumbnail": "http://x/eski?zoom=1"}}}]})
+    if "x/eski" in url:
+        return Y(icerik=resim(500, 700))
+    return Y(404)
+kapak.requests.get = sahte_get4
+assert kapak.hepsi(dedplay=d) == 1
+from mutagen.mp4 import MP4
+gom = bytes(MP4(os.path.join(d, "M4B", "Eski Kitap - 1.m4b")).tags["covr"][0])
+assert Image.open(io.BytesIO(gom)).size == (500, 700)
+assert kapak.hepsi(dedplay=d) == 0                 # artık bulunmuş kapak: atlanır
 print("TAMAM test_0606")

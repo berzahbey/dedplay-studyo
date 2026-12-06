@@ -52,6 +52,16 @@ import requests as _rq
 _rq.Request("GET", "https://openlibrary.org/search.json", headers=kapak._UA,
             params={"q": kapak._sorgu("Bostan ve Gülistan'dan Seçme Öyküler - Şeyh Sad’i Şirazî")}).prepare()
 
+# 1d) 0.5.111: seri kitabında ad alt başlıkta; yazar adı yazım hatası; tiresiz 'Yazar Kitap'
+assert kapak.sonuc_tutar("Ahiret Aleminin Sırları - İmam Gazali", "İmam Gazali Külliyatı - 21", ["İmam-ı Gazali"], "Ahiret Aleminin Sırları")
+assert kapak.sonuc_tutar("Ariflerin Yolu - İmam Gazali", "İmam Gazali Külliyatı - 20", ["İmam-ı Gazali"], "ARİFLERİN YOLU")
+assert not kapak.sonuc_tutar("Ariflerin Yolu - İmam Gazali", "İmam Gazali Külliyatı - 15", ["İmam-ı Gazali"], "Hidayet Rehberi")
+assert kapak.sonuc_tutar("Ahlak - İbni Miskevehyn", "Ahlak", ["İbn Miskeveyh"])
+assert not kapak.sonuc_tutar("Ahlak - İbni Miskevehyn", "Mevlânâ Perspektifinde Ahlâk", ["Hacer Çetin"])
+assert kapak.sonuc_tutar("Abdulkadir Geylani Futuhul Gayb", "Futuhul Gayb", ["Abdülkadir Geylani"])
+assert not kapak.sonuc_tutar("Abdulkadir Geylani Futuhul Gayb", "Futuhul Gayb", ["Başka Yazar"])
+assert not kapak.sonuc_tutar("Anadolu'nun Ruhu - Mahmud Erol Kılıç", "Keşkül Dergisi 27. Sayı", None, "Oruç ve Ramazan")
+
 # 2) resim denetimi
 assert kapak.resim_uygun(resim()) is not None
 assert kapak.resim_uygun(resim(gurultu=False)) is None          # düz renk (yer tutucu)

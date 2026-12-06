@@ -128,18 +128,32 @@ def _soyadlar(t):
     return {w for w in sade(t).split() if len(w) >= 4}
 
 
-def sonuc_tutar(ad, baslik, yazarlar=()):
-    """Bulunan kitap (başlık, yazarlar) aranan ad mı? Addaki parçalardan biri başlığı tutmalı; geri kalan parçalar
-    yazar adı sayılır. Kısa başlıkta (< 12 harf, ör. 'Ahlak', 'Aristoteles') yazar da tutmalı (adda yazar varsa)."""
+def _yazar_tutar(metin, yazarlar):
+    """Yazar adındaki kelimelerden biri (≥ 4 harf) bulunan yazarlardakiyle aynı ya da çok yakın ('Miskevehyn' ~ 'Miskeveyh')."""
+    a, b = _soyadlar(metin), _soyadlar(" ".join(yazarlar or ()))
+    return any(x == y or (min(len(x), len(y)) >= 6 and difflib.SequenceMatcher(None, x, y).ratio() >= 0.8)
+               for x in a for y in b)
+
+
+def sonuc_tutar(ad, baslik, yazarlar=(), alt_baslik=""):
+    """Bulunan kitap (başlık, yazarlar) aranan ad mı? Addaki parçalardan biri başlığı (ya da seri kitaplarında alt başlığı:
+    'İmam Gazali Külliyatı - 21' / 'Ahiret Aleminin Sırları') tutmalı; geri kalan parçalar yazar adı sayılır. Kısa başlıkta
+    (< 12 harf, ör. 'Ahlak', 'Aristoteles') yazar da tutmalı (adda yazar varsa). Tiresiz 'Yazar Kitap' adında, ad bulunan
+    başlıkla bitip baştaki kısım yazarı tutuyorsa da kabul."""
     parcalar = parcala(ad) or [ad]
-    for i, p in enumerate(parcalar):
-        if not baslik_tutar(p, baslik):
-            continue
-        diger = " ".join(parcalar[:i] + parcalar[i + 1:])
-        if len(sade(ana_baslik(p))) >= 12 or not diger:
-            return True
-        if yazarlar and _soyadlar(diger) & _soyadlar(" ".join(yazarlar)):
-            return True
+    for bas in [b for b in (baslik, alt_baslik) if b]:
+        for i, p in enumerate(parcalar):
+            if not baslik_tutar(p, bas):
+                continue
+            diger = " ".join(parcalar[:i] + parcalar[i + 1:])
+            if len(sade(ana_baslik(p))) >= 12 or not diger:
+                return True
+            if yazarlar and _yazar_tutar(diger, yazarlar):
+                return True
+        if len(parcalar) == 1 and yazarlar:                 # 'Abdulkadir Geylani Futuhul Gayb'
+            a, b = sade(ana_baslik(ad)), sade(ana_baslik(bas))
+            if len(b) >= 6 and a.endswith(" " + b) and _yazar_tutar(a[:-len(b)], yazarlar):
+                return True
     return False
 
 
@@ -182,7 +196,8 @@ def google_books(ad, bekle=time.sleep):
         if not url:
             continue
         resimli += 1
-        if not (sonuc_tutar(ad, v.get("title", ""), v.get("authors") or ()) or sonuc_tutar(ad, tam, v.get("authors") or ())):
+        if not (sonuc_tutar(ad, v.get("title", ""), v.get("authors") or (), v.get("subtitle") or "")
+                or sonuc_tutar(ad, tam, v.get("authors") or ())):
             continue
         tutan += 1
         url = url.replace("http://", "https://").replace("&edge=curl", "")

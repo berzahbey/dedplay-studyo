@@ -15,6 +15,7 @@ import io
 import os
 import re
 import sys
+import time
 import unicodedata
 
 import requests
@@ -101,6 +102,19 @@ def _indir(url):
 
 # ---------------------------------------------------------------- internet araması
 SON_DURUM = []   # son aramanın kısa dökümü (toplu eklemede neden bulunamadığını yazmak için)
+_GOOGLE = {"kapali": False, "son": 0.0}   # 429 üst üste gelirse bu süreçte Google atlanır
+
+
+def google_anahtari():
+    """İsteğe bağlı Google Books API anahtarı: GOOGLE_BOOKS_KEY ya da /studyo-data/google_books_anahtar.txt.
+    Anahtarsız kullanımda Google sunucu IP'lerine çok az istek hakkı tanır (429)."""
+    k = os.environ.get("GOOGLE_BOOKS_KEY", "").strip()
+    if not k:
+        try:
+            k = open(os.path.join(db.DATA_DIR, "google_books_anahtar.txt")).read().strip()
+        except Exception:
+            k = ""
+    return k
 
 
 def parcala(ad):
@@ -133,12 +147,27 @@ def _sorgu(ad):
     return " ".join(parcala(ad)) or ad
 
 
-def google_books(ad):
+def google_books(ad, bekle=time.sleep):
+    if _GOOGLE["kapali"]:
+        SON_DURUM.append("Google 429 (bu turda atlandı)")
+        return None
+    params = {"q": _sorgu(ad), "maxResults": 20, "printType": "books"}
+    if google_anahtari():
+        params["key"] = google_anahtari()
     try:
-        r = requests.get("https://www.googleapis.com/books/v1/volumes", headers=_UA, timeout=T,
-                         params={"q": _sorgu(ad), "maxResults": 20, "printType": "books"})
+        for deneme in range(3):
+            gecen = time.time() - _GOOGLE["son"]
+            if gecen < 1.5:
+                bekle(1.5 - gecen)          # art arda istek atmayalım
+            _GOOGLE["son"] = time.time()
+            r = requests.get("https://www.googleapis.com/books/v1/volumes", headers=_UA, timeout=T, params=params)
+            if r.status_code != 429:
+                break
+            bekle(10 * (deneme + 1))
+        if r.status_code == 429:
+            _GOOGLE["kapali"] = True
         if r.status_code != 200:
-            SON_DURUM.append(f"Google {r.status_code}")
+            SON_DURUM.append(f"Google {r.status_code}" + ("" if params.get("key") else " (anahtarsız)"))
             return None
         items = r.json().get("items") or []
     except Exception as e:

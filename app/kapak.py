@@ -41,7 +41,7 @@ def sade(t):
 def ana_baslik(t):
     """'Sözler: Risale-i Nur Külliyatı' → 'Sözler'; dosya adındaki '(Cilt 1)', '[OCR]' gibi ekler atılır."""
     t = re.sub(r"[\[(][^\])]*[\])]", " ", t or "")
-    return re.split(r"\s[:|–—]\s|:\s", t)[0].strip(" -")
+    return re.split(r"\s[:|–—&/]\s|:\s", t)[0].strip(" -")   # Kitapyurdu alt başlığı: 'Varlık ve Hiçlik & Fenomenolojik…'
 
 
 def baslik_tutar(aranan, bulunan):
@@ -241,32 +241,102 @@ def open_library(ad):
     return None
 
 
-def apple_books(ad):
-    """Apple Books (iTunes arama API'si, anahtarsız): Türkiye mağazasındaki e-kitaplar ve sesli kitaplar. Türkçe kitaplarda
-    Google'da resmi olmayan çok kitabın kapağı burada var; resim 1200 px'e kadar büyütülebiliyor."""
-    toplam = 0
-    for medya in ("ebook", "audiobook"):
-        try:
-            r = requests.get("https://itunes.apple.com/search", headers=_UA, timeout=T,
-                             params={"term": _sorgu(ad), "media": medya, "country": "tr", "limit": 25})
-            if r.status_code != 200:
-                SON_DURUM.append(f"Apple {r.status_code}")
-                return None
-            sonuclar = r.json().get("results") or []
-        except Exception as e:
-            SON_DURUM.append(f"Apple bağlantı yok ({type(e).__name__})")
+KY = "https://www.kitapyurdu.com"
+_KY_UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/131.0 Safari/537.36", "Accept-Language": "tr-TR,tr;q=0.9"}
+_KY = {"son": 0.0}
+
+
+def _ky_get(url, **kw):
+    gecen = time.time() - _KY["son"]
+    if gecen < 1.2:
+        time.sleep(1.2 - gecen)
+    _KY["son"] = time.time()
+    return requests.get(url, headers=_KY_UA, timeout=T, **kw)
+
+
+def _ky_buyut(url):
+    """img.kitapyurdu.com/v1/getImage/fn:…/wi:220/wh:true → wi:800 (büyük boy)."""
+    url = ("https:" + url) if url.startswith("//") else url
+    return re.sub(r"/wi:\d+", "/wi:800", url) if "/wi:" in url else url
+
+
+def ky_adaylar(html):
+    """Kitapyurdu arama sayfasındaki kitaplar: [(başlık, yazar, sayfa adresi, kapak adresi)]. Sınıf adlarına sıkı
+    bağlanmaz: /kitap/…html bağlantısı olan her ürün kutusu, içindeki resim ve 'name'/'author' sınıflı yazılar."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    sonuc, goruldu = [], set()
+    for a in soup.select('a[href*="/kitap/"]'):
+        href = a.get("href", "").split("?")[0]
+        if not href.endswith(".html") or href in goruldu:
+            continue
+        kutu = a
+        for _ in range(6):                      # ürün kutusu: içinde resim ve yazı olan en yakın üst öğe
+            if kutu.parent is None:
+                break
+            kutu = kutu.parent
+            if kutu.find("img") and len(kutu.get_text(" ", strip=True)) > 3:
+                break
+        img = kutu.find("img")
+        kapak = img and (img.get("data-src") or img.get("data-original") or img.get("src") or "")
+        if kapak and "kitapyurdu" not in kapak and not kapak.startswith("/"):
+            kapak = None
+        ad_el = kutu.select_one('[class*="name"]') or a
+        baslik = ad_el.get_text(" ", strip=True) or (img.get("alt") if img else "") or a.get("title") or ""
+        yazar_el = kutu.select_one('[class*="author"]')
+        yazar = yazar_el.get_text(" ", strip=True) if yazar_el else ""
+        if baslik:
+            goruldu.add(href)
+            sonuc.append((baslik, yazar, href if href.startswith("http") else KY + href, kapak))
+    return sonuc
+
+
+def ky_sayfa_kapagi(adres):
+    try:
+        r = _ky_get(adres)
+        m = re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', r.text) or \
+            re.search(r'content="([^"]+)"[^>]+property="og:image"', r.text)
+        return _ky_buyut(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def kitapyurdu(ad, dokum=None):
+    try:
+        r = _ky_get(f"{KY}/index.php", params={"route": "product/search", "filter_name": _sorgu(ad)})
+        if r.status_code != 200:
+            SON_DURUM.append(f"Kitapyurdu {r.status_code}")
             return None
-        toplam += len(sonuclar)
-        for x in sonuclar:
-            baslik = x.get("trackName") or x.get("collectionName") or ""
-            url = x.get("artworkUrl100") or x.get("artworkUrl60")
-            if not url or not sonuc_tutar(ad, baslik, [x.get("artistName") or ""]):
-                continue
-            for u in (re.sub(r"/\d+x\d+(bb)?\.(jpg|png)$", r"/1200x1200bb.jpg", url), url):
-                ok = resim_uygun(_indir(u), en_az=100)
-                if ok:
-                    return ok, f"Apple Books: {baslik}"
-    SON_DURUM.append(f"Apple {toplam} sonuç, tutan yok")
+        adaylar = ky_adaylar(r.text)
+    except Exception as e:
+        SON_DURUM.append(f"Kitapyurdu bağlantı yok ({type(e).__name__})")
+        return None
+    if not adaylar:     # arama sorgusunda yazar adı fazla gelebilir: yalnız kitap adıyla bir kez daha
+        parca = parcala(ad)
+        if len(parca) > 1:
+            try:
+                r = _ky_get(f"{KY}/index.php", params={"route": "product/search", "filter_name": parca[0]})
+                adaylar = ky_adaylar(r.text) if r.status_code == 200 else []
+            except Exception:
+                adaylar = []
+    tutan = 0
+    for baslik, yazar, adres, kapak in adaylar:
+        tut = sonuc_tutar(ad, baslik, [yazar] if yazar else ())
+        if dokum is not None:
+            dokum.append(("Kitapyurdu", baslik, yazar, tut, kapak or adres))
+        if not tut:
+            continue
+        tutan += 1
+        if kapak:
+            ok = resim_uygun(_indir(_ky_buyut(kapak)), en_az=150)
+            if ok:
+                return ok, f"Kitapyurdu: {baslik}"
+        u = ky_sayfa_kapagi(adres)            # aramada resim yoksa kitabın kendi sayfasından
+        ok = resim_uygun(_indir(u), en_az=150) if u else None
+        if ok:
+            return ok, f"Kitapyurdu: {baslik}"
+    SON_DURUM.append(f"Kitapyurdu {len(adaylar)} sonuç/{tutan} tutan, kapak yok")
     return None
 
 
@@ -275,7 +345,8 @@ def kucuk_mu(nereden):
 
 
 def internetten(baslik):
-    """Sıra: Google büyük kapak → Apple Books → Google küçük kapak (128 px) → Open Library."""
+    """Sıra: Google büyük kapak → Kitapyurdu → Google küçük kapak (128 px) → Open Library.
+    (Apple Books 0.5.113'te çıkarıldı: Türkiye mağazasında e-kitap yok, istek 403/429 döndürüyor.)"""
     del SON_DURUM[:]
     if not ARA or not baslik:
         SON_DURUM.append("arama kapalı")
@@ -283,9 +354,9 @@ def internetten(baslik):
     g = google_books(baslik)
     if g and not kucuk_mu(g[1]):
         return g
-    a = apple_books(baslik)
-    if a:
-        return a
+    k = kitapyurdu(baslik)
+    if k:
+        return k
     if g:
         return g
     return open_library(baslik)
@@ -463,5 +534,20 @@ def hepsi(zorla=False, dedplay=None):
     return sayi
 
 
+def dene(ad):
+    """Tek kitap için tüm kaynakların ne bulduğunu yazar (kaydetmez):  python -m app.kapak --dene "Kitap - Yazar" """
+    dokum = []
+    print("sorgu:", _sorgu(ad))
+    for ara in (google_books, lambda a: kitapyurdu(a, dokum), open_library):
+        del SON_DURUM[:]
+        sonuc = ara(ad)
+        print(" ", sonuc[1] if sonuc else "yok", "|", "; ".join(SON_DURUM))
+    for kaynak, baslik, yazar, tut, yer in dokum[:10]:
+        print(f"    {kaynak}: {'TUTAR ' if tut else 'tutmaz'} {baslik!r} / {yazar!r} {yer}")
+
+
 if __name__ == "__main__":
-    hepsi(zorla="--zorla" in sys.argv)
+    if "--dene" in sys.argv:
+        dene(sys.argv[sys.argv.index("--dene") + 1])
+    else:
+        hepsi(zorla="--zorla" in sys.argv)

@@ -44,6 +44,13 @@ assert kapak.sonuc_tutar("Ahlak - İbni Miskeveyh", "Ahlak", ["İbn Miskeveyh"])
 assert not kapak.sonuc_tutar("Ahlak - İbni Miskeveyh", "Ahlak", ["Nurettin Topçu"])      # kısa başlık, başka yazar
 assert not kapak.sonuc_tutar("100 Soruda Tasavvuf - Abdulbaki Gölpınarlı", "100 Soruda İslam")
 
+# 1c) 0.5.108: istek başlıkları latin-1 dışı harf içermemeli (UnicodeEncodeError → hiç arama yapılamıyordu)
+for k, v in kapak._UA.items():
+    v.encode("latin-1")
+import requests as _rq
+_rq.Request("GET", "https://openlibrary.org/search.json", headers=kapak._UA,
+            params={"q": kapak._sorgu("Bostan ve Gülistan'dan Seçme Öyküler - Şeyh Sad’i Şirazî")}).prepare()
+
 # 2) resim denetimi
 assert kapak.resim_uygun(resim()) is not None
 assert kapak.resim_uygun(resim(gurultu=False)) is None          # düz renk (yer tutucu)

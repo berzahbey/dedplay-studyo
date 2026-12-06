@@ -24,7 +24,7 @@ from . import db
 KAPAK_DIR = os.path.join(db.DATA_DIR, "kapak")
 ARA = os.environ.get("KAPAK_ARA", "1") != "0"
 T = 12
-_UA = {"User-Agent": "DedplayStudyo/1.0 (kişisel sesli kitap arşivi)"}
+_UA = {"User-Agent": "DedplayStudyo/1.0 (personal audiobook archive)"}  # başlıklar yalnız latin-1 olabilir
 _TR = str.maketrans({"ı": "i", "İ": "i", "I": "i"})
 
 
